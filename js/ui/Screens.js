@@ -12,6 +12,8 @@ import { enhanceSelect } from "./Dropdown.js";
 import { ARMOR_SCALE } from "../render/ArmorView.js";
 import { defaultServerUrl, normalizeServerUrl } from "../net/NetClient.js";
 import { MODULE_CATEGORIES as KV1_CATEGORIES, CREW_ROLES as KV1_CREW } from "../data/models/KV1Spec.js";
+import { MODULE_CATEGORIES as T34_CATEGORIES } from "../data/models/T34Spec.js";
+import { MODULE_CATEGORIES as TIGER_CATEGORIES } from "../data/models/TigerSpec.js";
 import { MODULE_CATEGORIES as RATTE_CATEGORIES, CREW_ROLES as RATTE_CREW, SPEC_ROWS as RATTE_ROWS } from "../data/models/RatteSpec.js";
 import { BOSSES } from "../data/Vehicles.js";
 import { drawMissionMap } from "./MissionMap.js";
@@ -22,7 +24,7 @@ import { CASES } from "../data/Archive.js";
 import { archiveArt } from "./ArchiveArt.js";
 
 /** Легенда режима «Модули» для машин с детальной моделью */
-const DETAILED_LEGEND = { kv1: { cats: KV1_CATEGORIES, crew: KV1_CREW }, ratte: { cats: RATTE_CATEGORIES, crew: RATTE_CREW } };
+const DETAILED_LEGEND = { kv1: { cats: KV1_CATEGORIES, crew: KV1_CREW }, ratte: { cats: RATTE_CATEGORIES, crew: RATTE_CREW }, t34_41: { cats: T34_CATEGORIES }, tiger_h1: { cats: TIGER_CATEGORIES } };
 
 const TEAM_NATION = ["ussr", "germany"];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -189,7 +191,7 @@ export class Screens {
         const d = Profile.data;
         const nation = d.nation;
         $("profChips").innerHTML = Object.values(NATIONS).map((n) =>
-            `<span class="chipx ${n.id === nation ? "on" : ""}" data-act="nation" data-v="${n.id}">${n.name} · <b>${d.rp[n.id]}</b> ОИ</span>`).join("") +
+            `<button class="chipx ${n.id === nation ? "on" : ""}" aria-pressed="${n.id === nation}" data-act="nation" data-v="${n.id}">${n.name} · <b>${d.rp[n.id]}</b> ОИ</button>`).join("") +
             `<span class="chipx stat">боёв <b>${d.stats.battles}</b> · побед <b>${d.stats.wins}</b> · уничтожено <b>${d.stats.kills}</b> · рекорд волн <b>${d.bestWave}</b></span>`;
         $("modeCards").innerHTML = Object.entries(MODES).map(([id, m]) =>
             `<button class="modePick" aria-pressed="${this.sel.mode === id}" data-act="mode" data-v="${id}"><i aria-hidden="true"></i>${m.name}</button>`).join("");
@@ -365,9 +367,10 @@ export class Screens {
                 <div class="lk" style="margin-top:6px"><span><i style="background:#5a6068"></i>гусеницы и экраны (разнесённая броня)</span></div>`;
         } else if (mode === "modules") {
             const def = this.game.hangar.def;
-            const D = def && DETAILED_LEGEND[def.detailed];
+            const D = def && DETAILED_LEGEND[def.model];
+            const categories = new Set(this.game.hangar.vm?.model?.modules.map(m => m.userData.cat));
             const keys = D
-                ? [...Object.values(D.cats).filter((c) => c.name !== "Торсионы подвески").map((c) => [c.color, c.name.toLowerCase()]), ["#d8413a", "экипаж — по должностям"]]
+                ? [...Object.entries(D.cats).filter(([id]) => categories.has(id)).map(([, c]) => [c.color, c.name.toLowerCase()]), ["#d8413a", "экипаж — по должностям"]]
                 : [["#ff4d3d", "боеукладка"], ["#ff9a2e", "топливо"], ["#9aa7b4", "двигатель и трансмиссия"], ["#c9b07a", "орудие"], ["#59b4ff", "экипаж"]];
             lg.innerHTML = `<div class="lt">Модули и экипаж</div><div class="lk">${keys.map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join("")}</div>`;
         }

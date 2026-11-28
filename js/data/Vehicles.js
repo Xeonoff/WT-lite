@@ -18,6 +18,9 @@
  *  layout: rear — МТО в корме (советская схема); front — трансмиссия в носу (немецкая);
  *          openRear — двигатель спереди, боевое отделение в корме
  */
+import { H as T34_HULL, TRACK as T34_TRACK, GUN_MOUNT as F34 } from "./models/T34Spec.js";
+import { H as TIGER_HULL, TRACK as TIGER_TRACK, GUN_MOUNT as KWK36 } from "./models/TigerSpec.js";
+
 export const NATIONS = {
     ussr: { id: "ussr", name: "СССР", adj: "советская", flag: "★", color: "#c8402f" },
     germany: { id: "germany", name: "Германия", adj: "немецкая", flag: "✠", color: "#7f8a96" },
@@ -53,16 +56,17 @@ export const VEHICLES = {
         layout: "rear", paint: "4bo", details: { exhaust: 2 },
     },
     t34_41: {
+        model: "t34_41",
         name: "Т-34 (1941)", nation: "ussr", rank: 1, br: 3.7, role: "medium",
         desc: "Легенда войны. Наклонный лист 45 мм под 60° держит малокалиберные снаряды, дизель редко горит, а каморный БР-350А разносит экипаж после пробития. Тесная двухместная башня — командир сам наводит орудие.",
-        dims: { L: 5.92, W: 3.0, H: 1.28, tw: 0.5, th: 0.82 },
+        dims: { L: 5.92, W: 3.0, H: T34_HULL.roof, tw: T34_TRACK.width, th: 0.9, cg: 1.05 },
         hullForm: { sponson: "full" },
         armor: {
             hull: { front: [45, 60], lower: [45, 53], side: [40, 40], rear: [40, 47], roof: [16] },
             turret: { front: [52, 20], side: [45, 30], rear: [40, 30], roof: [16] },
         },
-        turret: { x: 0.85, hl: 1, hw: 0.9, h: 0.72, shape: "hex" },
-        gun: { name: "Ф-34", cal: 76, len: 3.15, reload: 6.4, disp: 2.2, aim: 1.6, elev: [-5, 25] },
+        turret: { x: T34_HULL.turretZ, hl: 1, hw: 0.9, h: 0.56, shape: "hex" },
+        gun: { name: "Ф-34", cal: 76, pivot: [F34.forward, F34.up, 0], len: F34.muzzle, reload: 6.4, disp: 2.2, aim: 1.6, elev: [-5, 25] },
         shells: [["br350a", 45], ["of350", 24], ["br350p", 8]],
         mob: { speed: 54, reverse: 8, pw: 17.8, hull: 40, turret: 36, mass: 28 },
         engine: { type: "diesel", cyl: 12, idle: 600, max: 2000, gears: 4 },
@@ -296,16 +300,17 @@ export const VEHICLES = {
         layout: "front", paint: "yellow", details: { exhaust: 2, cupola: true, skirts: 5 },
     },
     tiger_h1: {
+        model: "tiger_h1",
         name: "Tiger H1", nation: "germany", rank: 2, br: 5.7, role: "heavy",
         desc: "Вертикальная 100-мм броня и точнейшая 88-мм KwK 36. Ставь корпус ромбом — угол 25–35° превращает 100 мм в 120+. Медленная башня — главный враг.",
-        dims: { L: 6.32, W: 3.56, H: 1.5, tw: 0.72, th: 0.95 },
+        dims: { L: 6.32, W: 3.56, H: TIGER_HULL.roof, tw: TIGER_TRACK.width, th: 1.26, cg: 1.23 },
         hullForm: { nose: [["front", 0.46], ["glacis", 0.1], ["lower", 0.44]], sponson: "full" },
         armor: {
             hull: { front: [100, 9], glacis: [60, 80], lower: [100, 25], side: [80, 0], rear: [80, 8], roof: [26] },
             turret: { front: [110, 5], side: [80, 0], rear: [80, 0], roof: [26] },
         },
-        turret: { x: 0.0, hl: 1.42, hw: 1.3, h: 0.95, shape: "tiger" },
-        gun: { name: "KwK 36", cal: 88, len: 5.0, reload: 8.0, disp: 1.5, aim: 1.8, brake: true, elev: [-8, 15] },
+        turret: { x: TIGER_HULL.turretZ, hl: 1.38, hw: 1.12, h: 0.86, shape: "tiger" },
+        gun: { name: "KwK 36", cal: 88, pivot: [KWK36.forward, KWK36.up, 0], len: KWK36.muzzle, reload: 8.0, disp: 1.5, aim: 1.8, brake: true, elev: [-8, 15] },
         shells: [["pzgr39_88", 50], ["sprgr88", 22], ["pzgr40_88", 8], ["hlgr39", 10]],
         mob: { speed: 45, reverse: 10, pw: 11.9, hull: 28, turret: 20, mass: 57 },
         engine: { type: "petrol", cyl: 12, idle: 700, max: 3000, gears: 8 },

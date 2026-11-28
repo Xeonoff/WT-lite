@@ -430,8 +430,8 @@ function prepare(id, def) {
     def.modules = lay.mods;
     def.parts = buildParts(def, prof);
     // Орудие
-    def.gunPivot = [T.hl * 0.95, T.h * 0.5, 0];
-    def.muzzleY = def.dims.H + T.h * 0.5;
+    def.gunPivot = def.gun.pivot ?? [T.hl * 0.95, T.h * 0.5, 0];
+    def.muzzleY = def.dims.H + def.gunPivot[1];
     if (def.model && MODELS[def.model]) {
         applyModel(def, MODELS[def.model], MODULE_NAMES);
         def.turretPoly = convexHull(def.turretOutline);

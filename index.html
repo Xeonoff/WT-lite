@@ -82,37 +82,44 @@
 
     <!-- ═══════════════ ГЛАВНОЕ МЕНЮ ═══════════════ -->
     <div id="menu" class="screen">
-        <div class="mcol">
-            <div class="brand">
-                <h1 class="logo">WT <em>LITE</em></h1>
-                <nav class="menuTools" aria-label="Меню">
-                    <button class="ghost" data-act="ref">Справочник</button>
-                    <button class="ghost" data-act="settings">Настройки</button>
-                </nav>
-            </div>
+        <header class="brand">
+            <h1 class="logo">WT <em>LITE</em></h1>
             <div id="profChips"></div>
-            <h3 class="sh">РЕЖИМ</h3>
-            <div class="missionBoard">
-                <div id="modeCards" role="group" aria-label="Режим боя"></div>
-                <div class="missionBrief">
-                    <canvas id="missionMap" width="560" height="156" aria-hidden="true"></canvas>
-                    <div id="modeBrief" class="scrollable" tabindex="0"></div>
-                </div>
+            <nav class="menuTools" aria-label="Меню">
+                <button class="ghost" data-act="ref">Справочник</button>
+                <button class="ghost" data-act="settings">Настройки</button>
+            </nav>
+        </header>
+        <section class="menuModes" aria-labelledby="menuModesTitle">
+            <h3 class="sh" id="menuModesTitle">Режим боя</h3>
+            <div id="modeCards" role="group" aria-labelledby="menuModesTitle"></div>
+        </section>
+        <div class="menuShowcase">
+            <div id="menuView" aria-hidden="true"></div>
+            <div class="vehicleCaption">
+                <div id="menuVehicle"></div>
+                <button class="ghost" data-act="hangar">АНГАР ▸</button>
             </div>
+        </div>
+        <section class="missionBrief" aria-label="Условия боя">
+            <canvas id="missionMap" width="560" height="156" aria-hidden="true"></canvas>
+            <div id="modeBrief" tabindex="0" role="region" aria-label="Описание режима"></div>
             <div class="mrow">
-                <label class="mapl">КАРТА <select id="mapSel"></select></label>
-                <label class="mapl">ПОГОДА <select id="wxSel"></select></label>
+                <label class="mapl">КАРТА <select id="mapSel" aria-label="Карта"></select></label>
+                <label class="mapl">ПОГОДА <select id="wxSel" aria-label="Погода"></select></label>
                 <span id="mapNote"></span>
             </div>
-            <h3 class="sh">СЕТАП <small id="lineupBR"></small></h3>
-            <div id="lineupPrev"></div>
+        </section>
+        <footer class="menuFooter">
+            <div class="menuLineup">
+                <h3 class="sh">Сетап <small id="lineupBR"></small></h3>
+                <div id="lineupPrev"></div>
+            </div>
             <div class="btnrow main">
                 <button class="big" data-act="play">В БОЙ ▸</button>
                 <button class="big alt" data-act="online">ОНЛАЙН</button>
-                <button class="ghost" data-act="hangar">АНГАР</button>
             </div>
-        </div>
-        <div id="menuVehicle"></div>
+        </footer>
     </div>
 
     <!-- ═══════════════ АНГАР ═══════════════ -->

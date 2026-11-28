@@ -962,10 +962,15 @@ export class Game {
             const id = this.thumbQueue.shift();
             this.hangar.thumbnail(id);
         }
-        let offset = this.screens.current === "menu" ? 0.2 : 0;
+        let offset = 0;
         let offsetY = 0;
         let viewScale = 1;
-        if (this.screens.current === "hangarScr") {
+        if (this.screens.current === "menu") {
+            const bay = document.getElementById("menuView").getBoundingClientRect();
+            offset = (bay.left + bay.width / 2) / innerWidth - 0.5;
+            offsetY = (bay.top + bay.height / 2) / innerHeight - 0.5;
+            viewScale = Math.min(bay.width / (innerHeight * 0.8), bay.height / (innerHeight * 0.58));
+        } else if (this.screens.current === "hangarScr") {
             // машина — по центру окна осмотра между деревом и карточкой
             const r = document.getElementById("hView").getBoundingClientRect();
             offset = r.width > 0 ? (r.left + r.width / 2 - innerWidth / 2) / innerWidth : 0.045;

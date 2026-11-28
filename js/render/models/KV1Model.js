@@ -7,6 +7,7 @@
  * Иерархия:  KV-1 › hull › turret (поворот вокруг Y) › gun (качание вокруг X)
  * Слои (userData.kind): armor | detail | running | module | crew
  */
+import { barrelGeometry, barrelMaterial } from "./Barrel.js";
 import * as THREE from "three";
 import {
     KV1_DIMENSIONS, ARMOR_ZONES, MODULE_CATEGORIES, CREW_ROLES, COMPARTMENTS, H, TRACK, ROAD, IDLER, SPROCKET, RETURN,
@@ -307,6 +308,8 @@ export function createKV1(options = {}) {
         skin: new THREE.MeshStandardMaterial({ color: "#c8a084", roughness: 0.8 }),
         helmet: new THREE.MeshStandardMaterial({ color: "#2c2621", roughness: 0.9 }),
     };
+    const barrelPaint = barrelMaterial(mats.paint);
+    const barrelSteel = barrelMaterial(mats.darkSteel);
     const armorMats = new Map();
     const armorMat = (mm) => {
         if (!armorMats.has(mm)) armorMats.set(mm, std(armorColor(mm), 0.62, 0.05));
@@ -417,9 +420,9 @@ export function createKV1(options = {}) {
     {
         detail(hull, onUpper(new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 14)), 0.40, 1.44, 0.01), "Шаровая установка курсового ДТ", mats.paintDark);
         detail(hull, onUpper(new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.03, 10, 24)), 0.40, 1.44, 0.01), "Броневой обвод шаровой установки", mats.paint);
-        const barrel = cylGeo(0.012, 0.36, "z", 8); barrel.translate(0, 0, 0.2);
-        const shroud = cylGeo(0.026, 0.14, "z", 12); shroud.translate(0, 0, 0.12);
-        detail(hull, dmesh(merge([barrel, shroud]), 0.40, 1.44, upperZ(1.44) + 0.02), "Курсовой пулемёт ДТ-29", mats.darkSteel);
+        const barrel = barrelGeometry([[0.02, 0.012], [0.05, 0.012], [0.05, 0.026],
+            [0.19, 0.026], [0.19, 0.012], [0.38, 0.012]], 0.005, 12);
+        detail(hull, dmesh(barrel, 0.40, 1.44, upperZ(1.44) + 0.02), "Курсовой пулемёт ДТ-29", barrelSteel);
     }
     // Фара и сигнал
     detail(hull, onUpper(new THREE.Mesh(cylGeo(0.085, 0.12, "z", 18)), -0.86, 1.50, 0.07), "Фара", mats.paintDark);
@@ -528,21 +531,19 @@ export function createKV1(options = {}) {
     {
         const y = 0.60, z = -1.155 - ((y - 0.32) / 0.54) * 0.145;
         detail(turret, dmesh(new THREE.SphereGeometry(0.085, 18, 12), 0, y, z - 0.01), "Шаровая установка кормового ДТ", mats.paintDark);
-        const b = cylGeo(0.012, 0.32, "z", 8); b.translate(0, 0, -0.2);
-        detail(turret, dmesh(b, 0, y, z), "Кормовой пулемёт ДТ-29", mats.darkSteel);
+        const b = barrelGeometry([[0.04, 0.012], [0.36, 0.012]], 0.005, 10).rotateY(Math.PI);
+        detail(turret, dmesh(b, 0, y, z), "Кормовой пулемёт ДТ-29", barrelSteel);
     }
 
     /* ══════════════ ОРУДИЕ ЗИС-5 ══════════════ */
     {
-        const parts = [];
-        const sleeve = cylGeo(0.082, 0.34, "z", 20); sleeve.translate(0, 0, 0.40); parts.push(sleeve);
-        const tube = new THREE.CylinderGeometry(0.046, 0.058, 1.80, 20); tube.rotateX(Math.PI / 2); tube.translate(0, 0, 0.57 + 0.90); parts.push(tube);
-        const muzzle = cylGeo(0.054, 0.08, "z", 20); muzzle.translate(0, 0, 2.40); parts.push(muzzle);
-        const bar = detail(gun, dmesh(merge(parts), 0, 0, 0), "Ствол 76-мм пушки ЗИС-5", mats.paint, "ghost");
+        const tube = barrelGeometry([[0.23, 0.082], [0.57, 0.082], [0.57, 0.058],
+            [2.36, 0.046], [2.36, 0.054], [2.44, 0.054]], 0.038);
+        const bar = detail(gun, dmesh(tube, 0, 0, 0), "Ствол 76-мм пушки ЗИС-5", barrelPaint, "ghost");
         bar.name = "barrel";
         bar.userData.recoil = true;
-        const coax = cylGeo(0.013, 0.12, "z", 8); coax.translate(0, 0, 0.33);
-        detail(gun, dmesh(coax, -0.19, -0.02, 0), "Спаренный пулемёт ДТ", mats.darkSteel);
+        const coax = barrelGeometry([[0.27, 0.013], [0.39, 0.013]], 0.005, 10);
+        detail(gun, dmesh(coax, -0.19, -0.02, 0), "Спаренный пулемёт ДТ", barrelSteel);
         detail(gun, dmesh(cylGeo(0.03, 0.03, "z", 12), 0.18, 0.04, 0.30), "Окно прицела ТОД-6", mats.glass);
     }
 

@@ -9,8 +9,10 @@
  *                        › flak:flak_l / flak:flak_r (поворот) › flakgun (качание)
  * Слои (userData.kind): armor | detail | running | module | crew — как у KV1Model.js.
  */
+import { barrelGeometry, barrelMaterial } from "./Barrel.js";
 import * as THREE from "three";
 import { mergeGeometries } from "./KV1Model.js";
+import { beltTravel } from "../../sim/Suspension.js";
 import {
     RATTE_DIMENSIONS, ARMOR_ZONES, MODULE_CATEGORIES, CREW_ROLES, COMPARTMENTS, H, zUp, zLow, zRear, TRACK, GIRDERS,
     ROAD, IDLER, SPROCKET, RETURN, GUN_PIVOT, GUN_X, GUN2_PIVOT, TURRET, TURRET2, FLAK, BOW_MG,
@@ -195,16 +197,77 @@ const _dummy = new THREE.Object3D();
 /** Раскладка траков гусеницы по ленте со сдвигом offset (м); x — из userData гусеницы */
 export function layoutTrack(tr, offset, lift) {
     const x = tr.userData.x;
+    const lowerLift = (z, y) => lift(z, y) * THREE.MathUtils.clamp(Math.min(
+        (z - SPROCKET.z) / (ROAD.z0 - SPROCKET.z), (IDLER.z - z) / (IDLER.z - ROAD.z1)), 0, 1);
     for (let i = 0; i < LINK_COUNT; i++) {
         const p = BELT.at(i * LINK_PITCH + offset);
-        const dy = lift ? lift(p.z, p.y) : 0;
-        const slope = lift ? (lift(p.z + 0.05, p.y) - dy) / 0.05 : 0;
+        const onGround = lift && p.dz > 0;
+        const dy = onGround ? lowerLift(p.z, p.y) : 0;
+        const slope = onGround ? (lowerLift(p.z + 0.025, p.y) - lowerLift(p.z - 0.025, p.y)) / 0.05 : 0;
         _dummy.position.set(x, p.y + dy, p.z);
         _dummy.rotation.set(Math.atan2(-p.dy - slope * p.dz, p.dz), 0, 0);
         _dummy.updateMatrix();
         tr.setMatrixAt(i, _dummy.matrix);
     }
     tr.instanceMatrix.needsUpdate = true;
+}
+
+// Заново привязываем матрицы каждого экземпляра, в том числе после клонирования боевой модели.
+export function bindRatteRunningGear(root) {
+    const tracks = [], roads = [], arms = [], rollers = [];
+    root.traverse(o => {
+        if (!o.isInstancedMesh) return;
+        if (o.name.startsWith("track_")) tracks.push(o);
+        if (o.name === "roadWheels") roads.push(o);
+        if (o.name === "roadArms") arms.push(o);
+        if (o.name === "fixedRollers") rollers.push(o);
+    });
+    const matrix = new THREE.Matrix4(), scale = new THREE.Vector3();
+    let prevLeft, prevRight, prevState, prevVersion;
+    return (left, right, state) => {
+        if (left === prevLeft && right === prevRight && state === prevState && state?.version === prevVersion) return;
+        const turned = left !== prevLeft || right !== prevRight;
+        prevLeft = left; prevRight = right; prevState = state; prevVersion = state?.version;
+        for (const tr of tracks) {
+            const { side, lane } = tr.userData;
+            const lift = state && ((z, y) => beltTravel(state, lane, z) *
+                THREE.MathUtils.clamp((0.66 - y / TRACK.top) / 0.52, 0, 1));
+            tr.userData.offset = -(side > 0 ? left : right);
+            layoutTrack(tr, tr.userData.offset, lift);
+        }
+        for (const bank of roads) {
+            const { x, lane } = bank.userData;
+            matrix.makeRotationX((x > 0 ? left : right) / ROAD.r);
+            ROAD_Z.forEach((z, i) => {
+                matrix.setPosition(x, ROAD.y + (state?.travelY[lane][i] ?? 0), z);
+                bank.setMatrixAt(i, matrix);
+            });
+            bank.instanceMatrix.needsUpdate = true;
+        }
+        for (const bank of arms) {
+            const { x, lane } = bank.userData;
+            ROAD_Z.forEach((z, i) => {
+                const hubY = ROAD.y + (state?.travelY[lane][i] ?? 0);
+                const pivotY = ROAD.y + 0.42, dz = -0.76, dy = hubY - pivotY;
+                matrix.makeRotationX(Math.atan2(dz, dy)).scale(scale.set(1, Math.hypot(dy, dz), 1));
+                matrix.setPosition(x, (hubY + pivotY) / 2, z - dz / 2);
+                bank.setMatrixAt(i, matrix);
+            });
+            bank.instanceMatrix.needsUpdate = true;
+        }
+        if (turned) for (const bank of rollers) {
+            const { centers, y, radius } = bank.userData;
+            let i = 0;
+            for (const side of [1, -1]) {
+                matrix.makeRotationX((side > 0 ? left : right) / radius);
+                for (const x of TRACK.xs) for (const z of centers) {
+                    matrix.setPosition(side * x, y, z);
+                    bank.setMatrixAt(i++, matrix);
+                }
+            }
+            bank.instanceMatrix.needsUpdate = true;
+        }
+    };
 }
 
 /* ───────────────────────── Сборка модели ───────────────────────── */
@@ -240,6 +303,8 @@ export function createRatte(options = {}) {
         skin: new THREE.MeshStandardMaterial({ color: "#c8a084", roughness: 0.8 }),
         helmet: new THREE.MeshStandardMaterial({ color: "#2c2621", roughness: 0.9 }),
     };
+    const barrelPaint = barrelMaterial(mats.paint);
+    const barrelSteel = barrelMaterial(mats.darkSteel);
     const armorMats = new Map();
     const armorMat = (mm) => {
         if (!armorMats.has(mm)) armorMats.set(mm, std(armorColor(mm), 0.62, 0.05));
@@ -322,14 +387,10 @@ export function createRatte(options = {}) {
     {
         const y1 = TURRET.y1;
         // орудия 28 cm SK C/34: ствол 15,26 м (≈13,2 м впереди цапф)
-        const barrelGeo = (() => {
-            const tube = new THREE.CylinderGeometry(0.30, 0.55, 12.7, 28); tube.rotateX(Math.PI / 2); tube.translate(0, 0, 0.3 + 6.35);
-            const sleeve = cylGeo(0.56, 1.2, "z", 28); sleeve.translate(0, 0, 0.9);
-            const muzzle = cylGeo(0.36, 0.18, "z", 28); muzzle.translate(0, 0, 13.1);
-            return merge([tube, sleeve, muzzle]);
-        })();
+        const barrelGeo = barrelGeometry([[0.3, 0.56], [1.5, 0.56], [1.5, 0.53],
+            [13.01, 0.30], [13.01, 0.36], [13.19, 0.36]], 0.14, 28);
         for (const sx of [GUN_X, -GUN_X]) {
-            const b = detail(barrels, dmesh(barrelGeo, sx, 0, 0), "Ствол 28 cm SK C/34 (54,5 клб)", mats.paint, "ghost");
+            const b = detail(barrels, dmesh(barrelGeo, sx, 0, 0), "Ствол 28 cm SK C/34 (54,5 клб)", barrelPaint, "ghost");
             b.userData.recoil = true;
         }
         const rfZ = -3.8, rfY = y1 + 0.3;
@@ -360,9 +421,8 @@ export function createRatte(options = {}) {
 
     /* ══════════════ КОРМОВАЯ БАШНЯ 128 мм ══════════════ */
     {
-        const tube = new THREE.CylinderGeometry(0.10, 0.15, 6.0, 20); tube.rotateX(Math.PI / 2); tube.translate(0, 0, 1.2 + 3.0);
-        const muzzle = cylGeo(0.13, 0.25, "z", 20); muzzle.translate(0, 0, 7.25);
-        detail(gun2, dmesh(merge([tube, muzzle]), 0, 0, 0), "Ствол 12,8 cm KwK 44 L/55", mats.paint, "ghost");
+        const tube = barrelGeometry([[1.2, 0.15], [7.125, 0.10], [7.125, 0.13], [7.375, 0.13]], 0.064);
+        detail(gun2, dmesh(tube, 0, 0, 0), "Ствол 12,8 cm KwK 44 L/55", barrelPaint, "ghost");
         detail(turret2, dmesh(cylGeo(0.42, 0.45, "y", 20, 0.36), 0.7, TURRET2.y1 + 0.22, -0.9), "Командирская башенка 128 мм", mats.paint);
         detail(turret2, bx(0.3, 0.2, 0.25, -0.6, TURRET2.y1 + 0.1, 0.6), "Перископический прицел", mats.paintDark);
         detail(hull, dmesh(cylGeo(H.ring2R + 0.12, 0.25, "y", 40), 0, H.deck + 0.12, H.turret2Z), "Погонный обвод кормовой башни", mats.paintDark);
@@ -377,8 +437,8 @@ export function createRatte(options = {}) {
     }
     for (const m of BOW_MG) {
         detail(hull, onGlacis(dmesh(new THREE.SphereGeometry(0.45, 20, 14), 0, 0, 0), m.x, m.y, 0.1), "Шаровая установка MG 151/15", mats.paintDark);
-        const b = cylGeo(0.05, 1.4, "z", 10); b.translate(0, 0, 0.7);
-        detail(hull, dmesh(b, m.x, m.y + 0.45 * nGl.y, zUp(m.y) + 0.45 * nGl.z), "Ствол MG 151/15", mats.darkSteel);
+        const b = barrelGeometry([[0, 0.05], [1.4, 0.05]], 0.015, 12);
+        detail(hull, dmesh(b, m.x, m.y + 0.45 * nGl.y, zUp(m.y) + 0.45 * nGl.z), "Ствол MG 151/15", barrelSteel);
     }
     for (const x of [5.6, -5.6]) {
         detail(hull, onGlacis(dmesh(cylGeo(0.35, 0.4, "z", 20), 0, 0, 0), x, 6.7, 0.25), "Фара", mats.paintDark);
@@ -423,8 +483,8 @@ export function createRatte(options = {}) {
         detail(yawG, bx(1.4, 0.7, 1.2, 0, 0.35, 0), "Люлька Flakvierling 38", mats.paint);
         const pitchG = new THREE.Group(); pitchG.name = "flakgun"; pitchG.position.set(0, 0.6, 0.2); yawG.add(pitchG);
         for (const [dx, dy] of [[0.35, 0.3], [-0.35, 0.3], [0.35, -0.05], [-0.35, -0.05]]) {
-            const b = cylGeo(0.04, 2.3, "z", 8); b.translate(0, 0, 1.15);
-            detail(pitchG, dmesh(b, dx, dy, 0), "20-мм ствол Flak 38", mats.darkSteel);
+            const b = barrelGeometry([[0, 0.04], [2.3, 0.04]], 0.012, 12);
+            detail(pitchG, dmesh(b, dx, dy, 0), "20-мм ствол Flak 38", barrelSteel);
         }
         flakGroups[f.id] = { yaw: yawG, pitch: pitchG };
         frames["flak_" + f.id] = yawG;
@@ -437,28 +497,42 @@ export function createRatte(options = {}) {
     }
 
     /* ══════════════ ХОДОВАЯ ЧАСТЬ: 3 гусеницы на борт ══════════════ */
-    // катки не вращаются (крейсер ползёт медленно) — сливаются в общую модель; траки бегут по ленте
     const geoRoad = wheelGeometry(ROAD.r, 0.3, 0.4);
     const geoIdler = wheelGeometry(IDLER.r, 0.3, 0.38);
     const geoSprocket = sprocketGeometry();
     const geoReturn = merge([cylGeo(RETURN.r, 0.9, "x", 20), cylGeo(0.12, 1.1, "x", 12)]);
     const linkGeo = trackLinkGeometry();
     const trackNames = ["внутренняя", "средняя", "наружная"];
+    const armGeo = cylGeo(0.13, 1, "y", 12);
+    function bank(geo, count, name, label, mat) {
+        const mesh = running(hull, new THREE.InstancedMesh(geo, mat, count), label, mat);
+        mesh.name = name;
+        mesh.frustumCulled = false;
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        return mesh;
+    }
+    for (const [geo, centers, y, radius, label] of [
+        [geoIdler, [IDLER.z], IDLER.y, IDLER.r, "Ленивцы"],
+        [geoSprocket, [SPROCKET.z], SPROCKET.y, SPROCKET.r, "Ведущие колёса"],
+        [geoReturn, RETURN.z, RETURN.y, RETURN.r, "Поддерживающие катки"],
+    ]) {
+        const mesh = bank(geo, 2 * TRACK.xs.length * centers.length, "fixedRollers", label, mats.steel);
+        Object.assign(mesh.userData, { centers, y, radius });
+    }
     for (const s of [1, -1]) {
         const side = s > 0 ? "левый" : "правый";
         TRACK.xs.forEach((tx, k) => {
             const x = s * tx;
-            const roads = new THREE.InstancedMesh(geoRoad, mats.steel, ROAD_Z.length);
-            running(hull, roads, `Опорные катки, ${trackNames[k]} гусеница (${side} борт)`, mats.steel);
-            roads.name = "roadWheels";
-            roads.userData.lane = (s > 0 ? 0 : TRACK.xs.length) + k;
-            roads.userData.centers = ROAD_Z;
-            roads.userData.x = x; roads.userData.y = ROAD.y;
-            roads.userData.radius = ROAD.r;
-            ROAD_Z.forEach((z, i) => roads.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, ROAD.y, z)));
-            running(hull, dmesh(geoIdler, x, IDLER.y, IDLER.z), `Ленивец, ${trackNames[k]} гусеница (${side})`, mats.steel);
-            running(hull, dmesh(geoSprocket, x, SPROCKET.y, SPROCKET.z), `Ведущее колесо, ${trackNames[k]} гусеница (${side})`, mats.steel);
-            RETURN.z.forEach((z) => running(hull, dmesh(geoReturn, x, RETURN.y, z), `Поддерживающий каток, ${trackNames[k]} гусеница`, mats.steel));
+            const lane = (s > 0 ? 0 : TRACK.xs.length) + k;
+            const armX = s * GIRDERS[k], axleEnd = x + s * TRACK.width / 2;
+            // Короткая полуось принадлежит своему катку и следует за ним на поперечном уклоне.
+            const axle = cylGeo(0.18, Math.abs(axleEnd - armX), "x", 12);
+            axle.translate((armX + axleEnd) / 2 - x, 0, 0);
+            const roads = bank(merge([geoRoad, axle]), ROAD_Z.length, "roadWheels",
+                `Опорные катки, ${trackNames[k]} гусеница (${side} борт)`, mats.steel);
+            Object.assign(roads.userData, { x, lane });
+            const arms = bank(armGeo, ROAD_Z.length, "roadArms", "Балансиры опорных катков", mats.darkSteel);
+            Object.assign(arms.userData, { x: armX, lane });
             const tr = new THREE.InstancedMesh(linkGeo, mats.track, LINK_COUNT);
             tr.name = `track_${s > 0 ? "L" : "R"}${k + 1}`;
             tr.castShadow = tr.receiveShadow = true;
@@ -467,7 +541,6 @@ export function createRatte(options = {}) {
             hull.add(tr);
             tr.userData.lane = roads.userData.lane;
             reg.running.push(tr); reg.tracks.push(tr);
-            layoutTrack(tr, 0);
         });
         const axleLen = TRACK.xs[2] + TRACK.width / 2 - GIRDERS[0], axleX = s * (GIRDERS[0] + axleLen / 2);
         const girderLo = ROAD.y - 0.2;
@@ -476,7 +549,6 @@ export function createRatte(options = {}) {
             running(hull, bx(0.2, top - girderLo, IDLER.z - SPROCKET.z, s * gx, (top + girderLo) / 2, (IDLER.z + SPROCKET.z) / 2),
                 i === 0 ? "Внутренняя балка подвески (под днищем)" : "Продольная балка подвески между гусеницами", mats.paintDark);
         });
-        ROAD_Z.forEach((z) => running(hull, dmesh(cylGeo(0.18, axleLen, "x", 12), axleX, ROAD.y, z), "Ось опорных катков", mats.darkSteel));
         RETURN.z.forEach((z) => running(hull, dmesh(cylGeo(0.12, GIRDERS[2] - GIRDERS[0] + 1.4, "x", 10), s * (GIRDERS[0] + GIRDERS[2] + 1.4) / 2, RETURN.y, z), "Ось поддерживающих катков", mats.darkSteel));
         running(hull, dmesh(cylGeo(0.3, axleLen, "x", 14), axleX, SPROCKET.y, SPROCKET.z), "Вал ведущих колёс", mats.darkSteel);
         running(hull, dmesh(cylGeo(0.3, axleLen, "x", 14), axleX, IDLER.y, IDLER.z), "Ось ленивцев", mats.darkSteel);
@@ -554,21 +626,11 @@ export function createRatte(options = {}) {
     function setTurret2Yaw(rad) { turret2.rotation.y = rad; }
     function setGun2Pitch(rad) { gun2.rotation.x = -THREE.MathUtils.clamp(rad, RATTE_DIMENSIONS.gun2.elevation[0] * DEG, RATTE_DIMENSIONS.gun2.elevation[1] * DEG); }
     /** Абсолютный путь гусениц (м), как trackPhase в симуляции: [левая, правая] */
-    function setTrackPhase(left, right) {
-        for (const tr of reg.tracks) {
-            const ph = tr.userData.side > 0 ? left : right;
-            if (Math.abs(ph + tr.userData.offset) < 1e-4) continue;
-            tr.userData.offset = -ph;
-            layoutTrack(tr, -ph);
-        }
-    }
+    const setTrackPhase = bindRatteRunningGear(root);
+    setTrackPhase(0, 0);
     function update(dt, vLeft = 0, vRight = 0) {
-        for (const tr of reg.tracks) {
-            const v = tr.userData.side > 0 ? vLeft : vRight;
-            if (!v) continue;
-            tr.userData.offset -= v * dt;
-            layoutTrack(tr, tr.userData.offset);
-        }
+        setTrackPhase(-reg.tracks[0].userData.offset + vLeft * dt,
+            -reg.tracks[TRACK.xs.length].userData.offset + vRight * dt);
     }
 
     setMode("exterior");

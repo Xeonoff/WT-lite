@@ -1,12 +1,20 @@
 import * as THREE from "three";
+import { barrelGeometry, barrelMaterial } from "./models/Barrel.js";
 import { camoTexture, trackTexture, runningGearTexture, roadWheelTexture } from "./Textures.js";
 import { turretSlopeRing, hullHalfWidth, skirtSpan } from "../data/VehicleBuild.js";
 import { createKV1, layoutTrack as layoutKV1Track, mergeGeometries as mergeModel } from "./models/KV1Model.js";
-import { createRatte, layoutTrack as layoutRatteTrack } from "./models/RatteModel.js";
+import { createRatte, bindRatteRunningGear } from "./models/RatteModel.js";
+import { createT34, layoutTrack as layoutT34Track } from "./models/T34Model.js";
+import { createTiger, layoutTrack as layoutTigerTrack } from "./models/TigerModel.js";
 import { wheelTravel, beltTravel, roadWheelRadius, BELT_SUBDIVISIONS } from "../sim/Suspension.js";
 
 /** Детальные модели (иначе машина строится процедурно по описанию) */
-const DETAILED = { kv1: { create: createKV1, layoutTrack: layoutKV1Track }, ratte: { create: createRatte, layoutTrack: layoutRatteTrack } };
+const DETAILED = {
+    kv1: { create: createKV1, layoutTrack: layoutKV1Track },
+    ratte: { create: createRatte, bindRunningGear: bindRatteRunningGear },
+    t34_41: { create: createT34, layoutTrack: layoutT34Track },
+    tiger_h1: { create: createTiger, layoutTrack: layoutTigerTrack },
+};
 const detailedTemplates = new Map();
 
 const geoCache = new Map();
@@ -426,13 +434,18 @@ export function buildVehicleMesh(def, biomeKey, opts = {}) {
     gun.add(barrel);
     const r0 = Math.max(0.045, cal * 0.95), r1 = Math.max(0.04, cal * 0.72);
     const len = def.gun.len;
-    const bm = add(barrel, new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 10), camo));
-    bm.rotation.z = -Math.PI / 2;
-    bm.position.x = len / 2 + 0.15;
+    const brakeLength = Math.max(0.22, cal * 4);
+    const brakeStart = len + 0.05 - brakeLength / 2;
+    const bore = cal / 2;
+    const tubeEnd = def.gun.brake ? brakeStart : len + 0.15;
+    const finishKey = camo.uuid + ":barrel";
+    if (!matCache.has(finishKey)) matCache.set(finishKey, barrelMaterial(camo));
+    const tube = barrelGeometry([[0.15, r0], [tubeEnd, r1]], bore, 16);
+    add(barrel, new THREE.Mesh(tube.rotateY(Math.PI / 2), matCache.get(finishKey)));
     if (def.gun.brake) {
-        const mb = add(barrel, new THREE.Mesh(new THREE.CylinderGeometry(r1 * 1.7, r1 * 1.7, Math.max(0.22, cal * 4), 10), DARK));
-        mb.rotation.z = -Math.PI / 2;
-        mb.position.x = len + 0.05;
+        if (!matCache.has("muzzleBrake")) matCache.set("muzzleBrake", barrelMaterial(DARK));
+        const brake = barrelGeometry([[brakeStart, r1 * 1.7], [brakeStart + brakeLength, r1 * 1.7]], bore, 16);
+        add(barrel, new THREE.Mesh(brake.rotateY(Math.PI / 2), matCache.get("muzzleBrake")));
     }
     if (def.gun.mag > 1) {
         const mg = add(gun, new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 0.12), DARK));
@@ -514,7 +527,7 @@ function bakeDetailed(kv) {
     const remove = [];
     kv.root.traverse((o) => {
         if (o.isLineSegments) { remove.push(o); return; }
-        if (!o.isMesh || o.isInstancedMesh || keep.has(o) || o.userData.recoil) return;
+        if (!o.isMesh || o.isInstancedMesh || keep.has(o) || keep.has(o.parent) || o.userData.recoil || o.userData.suspensionArm) return;
         let b = o.parent;
         while (b && !buckets.includes(b)) b = b.parent;
         if (!b) return;
@@ -531,12 +544,17 @@ function bakeDetailed(kv) {
         m.castShadow = m.receiveShadow = true;
         bucket.add(m);
     }
-    kv.root.traverse((o) => { if (o.geometry) o.geometry.userData.shared = true; });
+    kv.root.traverse((o) => {
+        if (o.geometry) o.geometry.userData.shared = true;
+        // Копии боевой модели не переключают режимы просмотра в ангаре.
+        delete o.userData.baseMat;
+    });
     return kv;
 }
 
 function wrapDetailed(def, model, camo, kv) {
-    const layoutTrack = DETAILED[def.model].layoutTrack;
+    const { layoutTrack, bindRunningGear } = DETAILED[def.model];
+    const poseRunningGear = bindRunningGear && (kv?.setTrackPhase ?? bindRunningGear(model));
     const root = new THREE.Group();
     const frame = new THREE.Group();
     frame.rotation.y = Math.PI / 2;          // +Z модели → +X игры
@@ -553,10 +571,12 @@ function wrapDetailed(def, model, camo, kv) {
     model.traverse((o) => { if (o.name.startsWith("flak:")) flaks[o.name.slice(5)] = { yaw: o, pitch: o.getObjectByName("flakgun") }; });
     const wheels = [];
     model.traverse((o) => { if (o.name.startsWith("wheel:")) wheels.push(o); });
-    const wheelBanks = [];
-    model.traverse(o => { if (o.name === "roadWheels") wheelBanks.push(o); });
     for (const w of wheels) w.userData.restY = w.position.y;
-    const wheelMatrix = new THREE.Matrix4();
+    const arms = [];
+    model.traverse(mesh => {
+        const mount = mesh.userData.suspensionArm;
+        if (mount) arms.push({ mesh, wheel: model.getObjectByName(mount.wheel), mount });
+    });
     const meshes = [];
     model.traverse((o) => { if (o.isMesh && o.userData.kind !== "module" && !o.userData.moduleId && !o.userData.crewId && o.userData.kind !== "zone" && o.userData.kind !== "rounds") meshes.push(o); });
     for (const m of meshes) { m.castShadow = true; m.receiveShadow = true; }
@@ -573,7 +593,8 @@ function wrapDetailed(def, model, camo, kv) {
             for (const id in flaks) if (st[id]) { flaks[id].yaw.rotation.y = -st[id].yaw; if (flaks[id].pitch) flaks[id].pitch.rotation.x = -st[id].pitch; }
         },
         setTrackPhase(ph, state) {
-            if (kv) { kv.setTrackPhase(ph[0], ph[1]); return; }
+            if (poseRunningGear) { poseRunningGear(ph[0], ph[1], state); return; }
+            if (kv && !arms.length) { kv.setTrackPhase(ph[0], ph[1]); return; }
             if (ph[0] === phase[0] && ph[1] === phase[1] && vm.travelVersion === state?.version) return;
             vm.travelVersion = state?.version;
             phase = [ph[0], ph[1]];
@@ -582,22 +603,19 @@ function wrapDetailed(def, model, camo, kv) {
                 const lane = tr.userData.lane ?? side;
                 const lift = state && ((x, y) => beltTravel(state, lane, x) *
                     THREE.MathUtils.clamp((0.66 - y / def.dims.th) / 0.52, 0, 1));
-                layoutTrack(tr, -ph[side], lift);
+                layoutTrack(tr, -ph[side], lift, state);
             }
             for (const w of wheels) {
                 const side = w.userData.side > 0 ? 0 : 1;
                 w.rotation.x = ph[side] / w.userData.radius;
-                if (state && Number(w.name.split(":")[2]) < state.count)
-                    w.position.y = w.userData.restY + wheelTravel(state, side, w.position.z);
+                const lift = state && Number(w.name.split(":")[2]) < state.count ? wheelTravel(state, side, w.position.z) : 0;
+                w.position.y = w.userData.restY + lift;
             }
-            for (const bank of wheelBanks) {
-                const { lane, x, y, centers, radius } = bank.userData;
-                wheelMatrix.makeRotationX(ph[x > 0 ? 0 : 1] / radius);
-                centers.forEach((z, i) => {
-                    wheelMatrix.setPosition(x, y + (state?.travelY[lane][i] || 0), z);
-                    bank.setMatrixAt(i, wheelMatrix);
-                });
-                bank.instanceMatrix.needsUpdate = true;
+            for (const { mesh, wheel, mount } of arms) {
+                const dy = wheel.position.y - mount.pivotY, dz = wheel.position.z - mount.pivotZ;
+                mesh.position.y = mount.pivotY + dy / 2;
+                mesh.rotation.x = Math.atan2(dz, dy);
+                mesh.scale.y = Math.hypot(dy, dz) / mount.length;
             }
         },
     };
