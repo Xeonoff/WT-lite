@@ -1,5 +1,6 @@
 import { Settings } from "./Settings.js";
 import { Events } from "./Events.js";
+import { NATIONS } from "../data/Vehicles.js";
 import { ALL_VEHICLES, getVehicle } from "../data/VehicleBuild.js";
 import { CASES, CASE_PRICE, rollItem, slotTarget } from "../data/Archive.js";
 import { CARD_POOLS, cardFor } from "../data/ArchiveCards.js";
@@ -10,10 +11,10 @@ export const LINEUP_MAX = 4;
 
 function defaults() {
     const researched = ALL_VEHICLES.filter((v) => v.rank === 1).map((v) => v.id);
-    const lineup = { ussr: [], germany: [] };
+    const lineup = Object.fromEntries(Object.keys(NATIONS).map(id => [id, []]));
     for (const v of ALL_VEHICLES) if (v.rank === 1 && lineup[v.nation].length < LINEUP_MAX) lineup[v.nation].push(v.id);
     return {
-        rp: { ussr: 0, germany: 0 },
+        rp: Object.fromEntries(Object.keys(NATIONS).map(id => [id, 0])),
         researched,
         lineup,
         nation: "ussr",
@@ -22,7 +23,7 @@ function defaults() {
         stats: { battles: 0, wins: 0, kills: 0, deaths: 0 },
         lastMode: "domination",
         lastMap: "random",
-        lastVehicle: { ussr: "t34_41", germany: "pz4f2" },
+        lastVehicle: { ussr: "t34_41", germany: "pz4f2", usa: "m4a1" },
     };
 }
 
@@ -30,7 +31,17 @@ function load() {
     try {
         const raw = localStorage.getItem(KEY);
         if (raw) {
-            const d = { ...defaults(), ...JSON.parse(raw) };
+            const base = defaults();
+            const saved = JSON.parse(raw);
+            const d = { ...base, ...saved };
+            d.rp = { ...base.rp, ...saved.rp };
+            d.lastVehicle = { ...base.lastVehicle, ...saved.lastVehicle };
+            d.researched = [...new Set([...base.researched, ...(saved.researched || [])])];
+            d.lineup = { ...base.lineup };
+            for (const nation of Object.keys(NATIONS)) {
+                const ids = saved.lineup?.[nation]?.filter(id => ALL_VEHICLES.some(v => v.id === id && v.nation === nation));
+                if (ids?.length) d.lineup[nation] = [...new Set(ids)].slice(0, LINEUP_MAX);
+            }
             if (!Array.isArray(d.archive)) d.archive = [];
             let migrated = false;
             for (const item of d.archive) {
@@ -44,8 +55,6 @@ function load() {
             if (migrated) {
                 try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* доступен в памяти до следующего сохранения */ }
             }
-            d.lineup.ussr = (d.lineup.ussr || []).filter((id) => getVehicle(id));
-            d.lineup.germany = (d.lineup.germany || []).filter((id) => getVehicle(id));
             return d;
         }
     } catch (e) { /* ignore */ }

@@ -39,6 +39,22 @@ function valueNoise(x, z, seed) {
 /** Параметры рельефа карты: amp — высота холмов, м; scale — характерный размер, м; ridge — доля гребней */
 const DEFAULT_RELIEF = { amp: 4, scale: 150, ridge: 0 };
 
+function shoreRadius(p, angle) {
+    return 0.88 + 0.07*Math.sin(3*angle + p.phase) + 0.05*Math.cos(2*angle - p.phase);
+}
+
+export function pondDistance(p, x, z) {
+    const u = (x-p.x)/p.rx, v = (z-p.z)/p.rz;
+    return Math.hypot(u,v) / shoreRadius(p, Math.atan2(v,u));
+}
+
+export function pondOutline(p) {
+    return Array.from({length: 72}, (_, i) => {
+        const a = i * Math.PI / 36, r = shoreRadius(p, a);
+        return [r*p.rx*Math.cos(a), r*p.rz*Math.sin(a)];
+    });
+}
+
 export class Terrain {
     constructor(world) {
         const S = world.S;
@@ -82,7 +98,20 @@ export class Terrain {
         }
         // площадки: { x, z, a, hl, hw — прямоугольник, или r — круг; blend — ширина перехода; y — высота }
         const pads = [];
-        for (const b of world.buildings) pads.push({ x: b.x, z: b.z, a: b.a, hl: b.hl + 1.2, hw: b.hw + 1.2, blend: 7 });
+        // Сруб и сени опираются на одну площадку, в том числе на склонах.
+        const foundations = world.buildings.map(b => ({
+            x: b.x, z: b.z, a: b.a, hl: b.hl + 1.2, hw: b.hw + 1.2, blend: 7,
+        }));
+        world.buildings.forEach((b, i) => {
+            if (b.parentIndex === undefined) {
+                pads.push(foundations[i]);
+            } else {
+                const pad = foundations[b.parentIndex];
+                pad.x += Math.cos(b.a) * b.hl;
+                pad.z += Math.sin(b.a) * b.hl;
+                pad.hl += b.hl;
+            }
+        });
         for (const p of world.points) pads.push({ x: p.x, z: p.z, r: p.r + 5, blend: 16 });
         for (const pd of world.terrainPads || []) pads.push(pd);
         // река: долина и русло
@@ -118,6 +147,17 @@ export class Terrain {
         for (const pd of pads) if (pd.y === undefined) pd.y = this.height(pd.x, pd.z);
         for (const pd of pads) this.applyPad(pd);
         this.pads = pads;
+        for (const p of world.ponds) {
+            p.level = this.groundHeight(p.x, p.z) - 0.35;
+            const ix = Math.floor((p.x - this.x0) / CELL), iz = Math.floor((p.z - this.x0) / CELL);
+            const di = Math.ceil(1.45 * p.rx / CELL), dj = Math.ceil(1.45 * p.rz / CELL);
+            for (let j = iz-dj; j <= iz+dj+1; j++) for (let i = ix-di; i <= ix+di+1; i++) {
+                const q = pondDistance(p, this.x0 + i*CELL, this.x0 + j*CELL);
+                if (q >= 1.45) continue;
+                const k = j*n+i, bed = p.level + p.depth*(q*q-1);
+                H[k] += (bed-H[k]) * (1-smooth01((q-1.08)/0.37));
+            }
+        }
     }
 
     riverDist(x, z) {

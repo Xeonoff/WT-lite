@@ -1,4 +1,5 @@
 import { clamp } from "../core/Utils.js";
+import { ROAD as BT7_ROAD, TRACK as BT7_TRACK, H as BT7_HULL } from "../data/models/BT7Spec.js";
 import { ROAD as KV_ROAD, TRACK as KV_TRACK } from "../data/models/KV1Spec.js";
 import { ROAD as T34_ROAD, TRACK as T34_TRACK, H as T34_HULL } from "../data/models/T34Spec.js";
 import { ROAD as TIGER_ROAD, TRACK as TIGER_TRACK, H as TIGER_HULL, axleZ } from "../data/models/TigerSpec.js";
@@ -24,6 +25,9 @@ function suspensionLayout(def) {
     if (def.model === "kv1") {
         first = KV_ROAD.z[0]; last = KV_ROAD.z.at(-1); count = KV_ROAD.z.length;
         offsets = [-KV_TRACK.x, KV_TRACK.x];
+    } else if (def.model === "bt7") {
+        first = BT7_ROAD.z.at(-1); last = BT7_ROAD.z[0]; count = BT7_ROAD.z.length;
+        offsets = [-BT7_TRACK.x, BT7_TRACK.x];
     } else if (def.model === "t34_41") {
         first = T34_ROAD.z.at(-1); last = T34_ROAD.z[0]; count = T34_ROAD.z.length;
         offsets = [-T34_TRACK.x, T34_TRACK.x];
@@ -45,12 +49,14 @@ function suspensionLayout(def) {
     const travel = Math.min(0.62, th * 0.32);
     // У Т-34 под полкой оставляем 6 см на грунтозацеп и угол наклона звена.
     let compressionLimit = travel;
+    if (def.model === "bt7") compressionLimit = Math.min(travel, BT7_HULL.fenderBottom - BT7_ROAD.y - BT7_ROAD.r - 0.05);
     if (def.model === "t34_41") compressionLimit = Math.min(travel, T34_HULL.sponson - T34_ROAD.y - T34_ROAD.r - 0.06);
     if (def.model === "tiger_h1") compressionLimit = Math.min(travel, TIGER_HULL.sponson - TIGER_ROAD.y - TIGER_ROAD.r - 0.08);
-    return { first, spacing, count, offsets, travel, compressionLimit,
-        stiffness: omega * omega, damping: 2 * damping * omega,
+    const beltSteps = def.model === "bt7" ? 8 : BELT_SUBDIVISIONS;
+    return { first, spacing, count, offsets, travel, compressionLimit, beltSteps,
+        stiffness: omega * omega, damping: 2 * (damping + 0.12) * omega,
         heights: offsets.map(() => new Float64Array(count)),
-        beltY: offsets.map(() => new Float32Array((count - 1) * BELT_SUBDIVISIONS + 1)),
+        beltY: offsets.map(() => new Float32Array((count - 1) * beltSteps + 1)),
         groundRates: offsets.map(() => new Float32Array(count)),
         travelY: offsets.map(() => new Float32Array(count)) };
 }
@@ -64,7 +70,7 @@ export function wheelTravel(state, lane, x) {
 
 export function beltTravel(state, lane, x) {
     const ys = state.beltY[lane];
-    const pos = clamp((x - state.first) * BELT_SUBDIVISIONS / state.spacing, 0, ys.length - 1);
+    const pos = clamp((x - state.first) * state.beltSteps / state.spacing, 0, ys.length - 1);
     const i = Math.min(Math.floor(pos), ys.length - 2);
     return ys[i] + (ys[i + 1] - ys[i]) * (pos - i);
 }
@@ -105,7 +111,7 @@ function supports(v, world, reach) {
 export function settleOnGround(v, world, dt) {
     if (!world.terrain) return;
     const state = v.suspension || (v.suspension = suspensionLayout(v.def));
-    const { first, spacing, count, offsets, heights, travelY, travel, compressionLimit } = state;
+    const { first, spacing, count, offsets, beltSteps, heights, travelY, travel, compressionLimit } = state;
     const cx = first + spacing * (count - 1) / 2;
     const c = Math.cos(v.a), s = Math.sin(v.a);
     const nearby = supports(v, world, v.def.bodyRadius);
@@ -121,7 +127,7 @@ export function settleOnGround(v, world, dt) {
             const wx = v.x + x * c - z * s, wz = v.z + x * s + z * c;
             let y = world.terrain.height(wx, wz);
             for (const top of nearby) y = Math.max(y, top(wx, wz));
-            state.groundRates[lane][i] = reset ? 0 : clamp((y - heights[lane][i]) / dt, -4, 4);
+            state.groundRates[lane][i] = reset ? 0 : clamp((y - heights[lane][i]) / dt, -12, 12);
             heights[lane][i] = y;
             total += y; xx += (x - cx) ** 2; zz += z * z;
             xy += (x - cx) * y; zy += z * y;
@@ -141,7 +147,8 @@ export function settleOnGround(v, world, dt) {
         const { L, W, H } = v.def.dims;
         const pitchInertia = (L * L + H * H) / 12;
         const rollInertia = (W * W + H * H) / 12;
-        const cg = v.def.dims.cg ?? H * 0.82;
+        // Доля продольного и поперечного переноса нагрузки, воспринимаемая пружинами.
+        const transferArm = (v.def.dims.cg ?? H * 0.82) * 0.40;
         const forwardAccel = clamp((v.v - state.lastSpeed) / dt - v.w * v.slip, -18, 18);
         const sideAccel = clamp((v.slip - state.lastSlip) / dt + v.w * v.v, -14, 14);
         const steps = Math.max(1, Math.ceil(dt * 120)), h = dt / steps;
@@ -164,12 +171,15 @@ export function settleOnGround(v, world, dt) {
                 }
             }
             state.heaveRate += (lift / samples - 9.81) * h;
-            state.pitchRate += (pitchMoment / samples + cg * forwardAccel) / pitchInertia * h;
-            state.rollRate += (rollMoment / samples - cg * 0.76 * sideAccel) / rollInertia * h;
+            const load = Math.min(1, lift / (samples * 9.81));
+            state.pitchRate += (pitchMoment / samples + load * transferArm * forwardAccel) / pitchInertia * h;
+            state.rollRate += (rollMoment / samples - load * transferArm * 0.76 * sideAccel) / rollInertia * h;
             state.height += state.heaveRate * h;
             const nextPitch = v.pitch + state.pitchRate * h, nextRoll = v.roll + state.rollRate * h;
-            v.pitch = clamp(nextPitch, state.grade - 0.24, state.grade + 0.24);
-            v.roll = clamp(nextRoll, state.groundRoll - 0.28, state.groundRoll + 0.28);
+            // На гребне наклон грунта резко меняется. Корпус сохраняет свой угол и
+            // угловую скорость до следующего контакта колёс с поверхностью.
+            v.pitch = clamp(nextPitch, -1.15, 1.15);
+            v.roll = clamp(nextRoll, -1.15, 1.15);
             if (v.pitch !== nextPitch) state.pitchRate = 0;
             if (v.roll !== nextRoll) state.rollRate = 0;
         }
@@ -200,7 +210,7 @@ export function settleOnGround(v, world, dt) {
         for (let i = 0; i < count; i++) {
             const x = first + i * spacing;
             const required = supportTravel(x, offsets[lane], travelY[lane][i]);
-            state.beltY[lane][i * BELT_SUBDIVISIONS] = required;
+            state.beltY[lane][i * beltSteps] = required;
             bottomOut = Math.max(bottomOut, (required - compressionLimit) * upY);
         }
     }
@@ -209,15 +219,15 @@ export function settleOnGround(v, world, dt) {
     for (let lane = 0; lane < offsets.length; lane++) {
         const belt = state.beltY[lane];
         for (let i = 0; i < count; i++) {
-            const j = i * BELT_SUBDIVISIONS;
+            const j = i * beltSteps;
             const required = bottomOut > 0 ? supportTravel(first + i * spacing, offsets[lane], belt[j]) : belt[j];
             const y = clamp(required, -travel, compressionLimit);
             if (Math.abs(y - travelY[lane][i]) > 0.0005) { travelY[lane][i] = y; changed = true; }
             belt[j] = travelY[lane][i];
         }
         // Между опорами лента натянута; вершина между двумя катками также может её подпереть.
-        for (let i = 0; i < count - 1; i++) for (let k = 1; k < BELT_SUBDIVISIONS; k++) {
-            const f = k / BELT_SUBDIVISIONS, j = i * BELT_SUBDIVISIONS + k;
+        for (let i = 0; i < count - 1; i++) for (let k = 1; k < beltSteps; k++) {
+            const f = k / beltSteps, j = i * beltSteps + k;
             const chord = travelY[lane][i] * (1 - f) + travelY[lane][i + 1] * f;
             const y = Math.max(chord, supportTravel(first + (i + f) * spacing, offsets[lane], chord));
             if (Math.abs(y - belt[j]) > 0.0005) { belt[j] = y; changed = true; }

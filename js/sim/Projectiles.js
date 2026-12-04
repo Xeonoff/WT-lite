@@ -115,6 +115,7 @@ function resolveHit(battle, s, hit, wp) {
         Events.emit("impact", { kind: hit.kind, x: wp[0], y: wp[1], z: wp[2], shell: s.def, harmless: true });
         return;
     }
+    if (hit.kind === "building") battle.world.damageBuilding(hit.o, wp, s.d, "projectile", 3 + s.def.cal / 25);
     Events.emit("impact", { kind: hit.kind, x: wp[0], y: wp[1], z: wp[2], shell: s.def, owner: s.owner });
     if (isHE) {
         Events.emit("explosion", { x: wp[0], y: Math.max(0.1, wp[1]), z: wp[2], size: blastSize(s.def), ground: hit.kind === "ground" });

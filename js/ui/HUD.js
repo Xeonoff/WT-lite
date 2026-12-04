@@ -6,6 +6,8 @@ import { equipmentRows, markEquipment } from "./Equipped.js";
 import { archiveShell } from "../sim/ArchiveEffects.js";
 import { drawScheme, liveSnap, STATE_COL } from "../render/Xray.js";
 
+import { pondOutline } from "../sim/Terrain.js";
+
 const STATE_CLS = ["ok", "dmg", "crit", "dead"];
 const KIND_TITLE = {
     pen: "ПРОБИТИЕ", "he-pen": "ФУГАС ВНУТРИ", he: "ФУГАСНЫЙ ПОДРЫВ", nopen: "НЕПРОБИТИЕ", rico: "РИКОШЕТ",
@@ -241,7 +243,10 @@ export class HUD {
         const cv = this.mmCv, g = cv.getContext("2d");
         const W = cv.width, S = b.world.S;
         const k = W / S;
-        if (!this.mmStatic) this.mmStatic = this.renderMinimapStatic(b, W);
+        if (!this.mmStatic || this.mmBuildingRevision !== b.world.buildingRevision) {
+            this.mmStatic = this.renderMinimapStatic(b, W);
+            this.mmBuildingRevision = b.world.buildingRevision;
+        }
         g.clearRect(0, 0, W, W);
         g.drawImage(this.mmStatic, 0, 0);
         const pt = b.playerTeam;
@@ -319,6 +324,14 @@ export class HUD {
             rd.pts.forEach(([x, z], i) => (i ? g.lineTo(x * k, z * k) : g.moveTo(x * k, z * k)));
             g.stroke();
         }
+        g.fillStyle = "rgba(60,110,140,.9)";
+        for (const p of w.ponds) {
+            g.beginPath();
+            pondOutline(p).forEach(([dx,dz],i) =>
+                i ? g.lineTo((p.x+dx)*k,(p.z+dz)*k) : g.moveTo((p.x+dx)*k,(p.z+dz)*k));
+            g.closePath();
+            g.fill();
+        }
         if (w.river) {
             g.strokeStyle = w.river.frozen ? "rgba(210,228,240,.85)" : "rgba(60,110,140,.9)";
             g.lineWidth = Math.max(2, w.river.w * k);
@@ -346,6 +359,7 @@ export class HUD {
         for (const bu of w.bushes) { g.beginPath(); g.arc(bu.x * k, bu.z * k, Math.max(0.8, bu.r * k * 0.7), 0, 6.283); g.fill(); }
         g.fillStyle = "rgba(25,22,18,.85)";
         for (const bd of w.buildings) {
+            if (bd.dead) continue;
             g.save(); g.translate(bd.x * k, bd.z * k); g.rotate(bd.a);
             g.fillRect(-bd.hl * k, -bd.hw * k, bd.hl * 2 * k, bd.hw * 2 * k);
             g.restore();

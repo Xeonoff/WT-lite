@@ -8,6 +8,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
+import { NATIONS } from "../js/data/Vehicles.js";
 import { Room } from "./Room.js";
 import { PROTO_VERSION, cleanName } from "../js/net/Protocol.js";
 
@@ -97,6 +98,7 @@ function onMessage(c, msg) {
     switch (msg.t) {
         case "hello":
             if (msg.v !== PROTO_VERSION) { c.send({ t: "error", text: "Версия клиента не совпадает с сервером — обновите страницу" }); return; }
+            c.nation = Object.hasOwn(NATIONS, msg.nation) ? msg.nation : "ussr";
             c.name = cleanName(msg.name);
             // ключ игрока из браузера: по нему возвращаем в бой прежнего пилота после выхода/переподключения
             c.key = typeof msg.token === "string" && /^[\w-]{8,64}$/.test(msg.token) ? msg.token : c.id;
@@ -128,10 +130,12 @@ function onMessage(c, msg) {
         }
         case "leaveRoom": if (r) { r.remove(c); c.send({ t: "rooms", rooms: roomList() }); pushRooms(); } break;
         case "team": if (r) r.setTeam(c, msg.team); break;
-        case "lineup": if (r) r.setLineup(c, msg.ids); break;
+        case "lineup": if (r) r.setLineup(c, msg.ids, msg.nation || c.nation); break;
         case "lineups":
+            if (Object.hasOwn(NATIONS, msg.nation)) c.nation = msg.nation;
             if (msg.lineups && typeof msg.lineups === "object") c.lineups = msg.lineups;
             c.equipment = msg.equipment;
+            if (r) r.setLineup(c, c.lineups[c.nation], c.nation);
             break;
         case "ready": if (r) r.setReady(c, msg.v); break;
         case "settings": if (r && r.hostId === c.id && r.state === "lobby") { r.applySettings(msg); r.pushView(); pushRooms(); } break;

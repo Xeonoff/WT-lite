@@ -4,7 +4,7 @@
  */
 import { SHELLS } from "../data/Shells.js";
 
-export const PROTO_VERSION = 7;
+export const PROTO_VERSION = 11;
 export const TICK_HZ = 30;          // шаг симуляции на сервере
 export const SNAP_EVERY = 2;        // снимок состояния — каждый второй шаг (15 Гц)
 export const SNAP_HZ = TICK_HZ / SNAP_EVERY;
@@ -116,6 +116,6 @@ export function packShot(s) {
 }
 
 /* ─────────── Разрушения мира ─────────── */
-export const WORLD_LISTS = { tree: "trees", fence: "fences", hay: "hay", hedge: "hedges", building: "buildings" };
+export const WORLD_LISTS = { tree: "trees", fence: "fences", hay: "hay", hedge: "hedges", building: "buildings", fracture: "buildings" };
 
 export { rv, rd, r2, r3 };

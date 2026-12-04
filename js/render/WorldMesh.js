@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { mkCanvas, seeded } from "../core/Utils.js";
-import { groundTexture, roofTexture } from "./Textures.js";
+import { groundTexture } from "./Textures.js";
+
+import { FractureView } from "./buildings/FractureView.js";
+import { buildingTemplate } from "./buildings/BuildingMesh.js";
+import { pondOutline } from "../sim/Terrain.js";
 
 const tmpM = new THREE.Matrix4();
 const tmpQ = new THREE.Quaternion();
@@ -23,28 +27,6 @@ function instanced(geo, mat, n, shadow = true) {
     m.castShadow = shadow;
     m.receiveShadow = true;
     return m;
-}
-
-/** Треугольная призма для двускатной крыши: основание 1×1, высота 1 */
-function prismGeometry() {
-    const g = new THREE.BufferGeometry();
-    const v = [
-        // торцы
-        -0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 1, 0,
-        0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 1, 0,
-        // скаты
-        -0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0, -0.5, 0, 0.5, 0.5, 1, 0, -0.5, 1, 0,
-        0.5, 0, -0.5, -0.5, 0, -0.5, -0.5, 1, 0, 0.5, 0, -0.5, -0.5, 1, 0, 0.5, 1, 0,
-    ];
-    const uv = [
-        0, 0, 1, 0, 0.5, 1, 0, 0, 1, 0, 0.5, 1,
-        0, 0, 4, 0, 4, 2, 0, 0, 4, 2, 0, 2,
-        0, 0, 4, 0, 4, 2, 0, 0, 4, 2, 0, 2,
-    ];
-    g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3));
-    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-    g.computeVertexNormals();
-    return g;
 }
 
 /**
@@ -192,7 +174,7 @@ export class WorldMesh {
             }
         }
         g.globalAlpha = 1;
-        // тени-пятна под деревьями и зданиями (ambient occlusion)
+        // Контактные тени под кронами, утоптанная земля у домов.
         for (const t of w.trees) {
             const gr = g.createRadialGradient(t.x, t.z, 0, t.x, t.z, t.r * 1.3);
             gr.addColorStop(0, "rgba(0,0,0,.22)");
@@ -204,18 +186,44 @@ export class WorldMesh {
             g.save();
             g.translate(b.x, b.z);
             g.rotate(b.a);
-            g.fillStyle = "rgba(0,0,0,.16)";
-            g.fillRect(-b.hl - 1, -b.hw - 1, b.hl * 2 + 2, b.hw * 2 + 2);
+            g.fillStyle = w.map.biome === "winter" ? "rgba(112,108,94,.23)" : "rgba(144,120,82,.30)";
+            g.fillRect(-b.hl - .6, -b.hw - .6, b.hl * 2 + 1.2, b.hw * 2 + 2.4);
+            g.restore();
+        }
+        // A silty bed shows through the shallows; feather its edge into the terrain.
+        for (const p of w.ponds) {
+            const bank = pondOutline(p);
+            g.save();
+            g.translate(p.x,p.z);
+            g.fillStyle = w.map.biome === "desert" ? "#89734d" : "#635d49";
+            for (let i=0; i<10; i++) {
+                const scale = 1.16-i*0.025;
+                g.globalAlpha = 0.12;
+                g.beginPath();
+                bank.forEach(([x,z], index) => index ? g.lineTo(x*scale,z*scale) : g.moveTo(x*scale,z*scale));
+                g.closePath();
+                g.fill();
+            }
             g.restore();
         }
         const dt = new THREE.CanvasTexture(c);
         this.decalTex = dt;
         dt.colorSpace = THREE.SRGBColorSpace;
         dt.anisotropy = 4;
-        const dm = new THREE.MeshStandardMaterial({ map: dt, transparent: true, roughness: 1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-        const decal = new THREE.Mesh(terrainGeometry(T, 0, 0, S, Math.round(S / 2), 0.05), dm);
-        decal.receiveShadow = true;
-        this.group.add(decal);
+        // Paint the map detail on the ground itself. Independent grids intersect
+        // where the bed curves, exposing alternating triangles of grass and silt.
+        gm.onBeforeCompile = shader => {
+            shader.uniforms.mapDetail = { value: dt };
+            shader.uniforms.mapExtent = { value: S };
+            shader.vertexShader = "uniform float mapExtent; varying vec2 vMapDetail;\n" + shader.vertexShader
+                .replace("#include <begin_vertex>", `#include <begin_vertex>
+                    vMapDetail = vec2(position.x, mapExtent - position.z) / mapExtent;`);
+            shader.fragmentShader = "uniform sampler2D mapDetail; varying vec2 vMapDetail;\n" + shader.fragmentShader
+                .replace("#include <map_fragment>", `#include <map_fragment>
+                    vec4 detail = texture2D(mapDetail, vMapDetail);
+                    if (all(greaterThanEqual(vMapDetail, vec2(0.0))) && all(lessThanEqual(vMapDetail, vec2(1.0))))
+                        diffuseColor.rgb = mix(diffuseColor.rgb, detail.rgb, detail.a);`);
+        };
     }
 
     buildRamp(ramp) {
@@ -245,31 +253,7 @@ export class WorldMesh {
     buildRiver() {
         const w = this.world, R = w.river;
         if (!R) return;
-        const pos = [], idx = [];
-        const n = R.pts.length;
-        for (let i = 0; i < n; i++) {
-            const p = R.pts[i], q = R.pts[Math.min(n - 1, i + 1)], o = R.pts[Math.max(0, i - 1)];
-            const dx = q[0] - o[0], dz = q[1] - o[1], l = Math.hypot(dx, dz) || 1;
-            const nx = -dz / l, nz = dx / l;
-            const wy = w.terrain.waterY + (R.frozen ? 0.04 : 0.02);
-            pos.push(p[0] + nx * (R.w / 2 + 0.6), wy, p[1] + nz * (R.w / 2 + 0.6), p[0] - nx * (R.w / 2 + 0.6), wy, p[1] - nz * (R.w / 2 + 0.6));
-            if (i < n - 1) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
-        }
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-        geo.setIndex(idx);
-        geo.computeVertexNormals();
-        // нормали вверх (лента плоская)
-        const nrm = geo.attributes.normal;
-        for (let i = 0; i < nrm.count; i++) nrm.setXYZ(i, 0, 1, 0);
-        const mat = R.frozen
-            ? new THREE.MeshStandardMaterial({ color: 0xd8e8f2, roughness: 0.25, metalness: 0.05, transparent: true, opacity: 0.75, depthWrite: false })
-            : new THREE.MeshStandardMaterial({ color: 0x2c4a56, roughness: 0.08, metalness: 0.35, transparent: true, opacity: 0.88, depthWrite: false });
-        const water = new THREE.Mesh(geo, mat);
-        water.receiveShadow = true;
-        water.renderOrder = 1;
-        this.group.add(water);
-        this.water = water;
+        if (R.frozen) this.buildIce(w, R);
         // мосты
         const wood = new THREE.MeshStandardMaterial({ color: R.frozen ? 0x7d7a74 : 0x6b5638, roughness: 0.95 });
         for (const c of w.bridges) {
@@ -295,7 +279,7 @@ export class WorldMesh {
             } else {
                 const shoal = new THREE.Mesh(new THREE.PlaneGeometry(c.hl * 2, c.hw * 2), new THREE.MeshStandardMaterial({ color: 0x9a8a62, transparent: true, opacity: 0.55, depthWrite: false, roughness: 1 }));
                 shoal.rotation.x = -Math.PI / 2;
-                shoal.position.y = 0.075;
+                shoal.position.y = -0.21;
                 shoal.renderOrder = 2;
                 g.add(shoal);
             }
@@ -303,45 +287,89 @@ export class WorldMesh {
         }
     }
 
+    buildIce(w, R) {
+        const pos = [], idx = [];
+        const n = R.pts.length;
+        for (let i = 0; i < n; i++) {
+            const p = R.pts[i], q = R.pts[Math.min(n - 1, i + 1)], o = R.pts[Math.max(0, i - 1)];
+            const dx = q[0] - o[0], dz = q[1] - o[1], l = Math.hypot(dx, dz) || 1;
+            const nx = -dz / l, nz = dx / l;
+            const wy = w.terrain.waterY + 0.04;
+            pos.push(p[0] + nx * (R.w / 2 + 0.6), wy, p[1] + nz * (R.w / 2 + 0.6), p[0] - nx * (R.w / 2 + 0.6), wy, p[1] - nz * (R.w / 2 + 0.6));
+            if (i < n - 1) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        // нормали вверх (лента плоская)
+        const nrm = geo.attributes.normal;
+        for (let i = 0; i < nrm.count; i++) nrm.setXYZ(i, 0, 1, 0);
+        const mat = new THREE.MeshStandardMaterial({ color: 0xd8e8f2, roughness: 0.25, metalness: 0.05, transparent: true, opacity: 0.75, depthWrite: false });
+        const water = new THREE.Mesh(geo, mat);
+        water.receiveShadow = true;
+        water.renderOrder = 1;
+        this.group.add(water);
+    }
+
+
     /* ─────────── Здания ─────────── */
     buildBuildings() {
-        const w = this.world, B = this.biome;
-        const blds = w.buildings;
-        const wallMat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
-        const roofMat = new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.85 });
-        const flatMat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-        const box = new THREE.BoxGeometry(1, 1, 1);
-        box.translate(0, 0.5, 0);
-        const walls = instanced(box, wallMat, blds.length);
-        const gable = blds.filter((b) => b.roof === "gable");
-        const flat = blds.filter((b) => b.roof === "flat");
-        const roofs = instanced(prismGeometry(), roofMat, gable.length);
-        const flats = instanced(box, flatMat, flat.length * 2);
-        blds.forEach((b, i) => {
-            setInst(walls, i, b.x, b.y - 0.6, b.z, -b.a, b.hl * 2, b.h + 0.6, b.hw * 2);
-            tmpC.setHex(B.wall[b.col % B.wall.length]);
-            if (b.kind === "ruin") tmpC.multiplyScalar(0.8);
-            walls.setColorAt(i, tmpC);
-        });
-        gable.forEach((b, i) => {
-            const rh = Math.min(b.hw * 1.1, 3.4);
-            // конёк вдоль длинной стороны
-            setInst(roofs, i, b.x, b.y + b.h, b.z, -b.a, b.hl * 2 + 0.6, rh, b.hw * 2 + 0.8);
-            tmpC.setHex(B.roof[b.rcol % B.roof.length]);
-            roofs.setColorAt(i, tmpC);
-        });
-        flat.forEach((b, i) => {
-            setInst(flats, i * 2, b.x, b.y + b.h, b.z, -b.a, b.hl * 2 + 0.3, 0.35, b.hw * 2 + 0.3);
-            setInst(flats, i * 2 + 1, b.x, b.y + b.h, b.z, -b.a, b.hl * 2 - 0.8, 0.42, b.hw * 2 - 0.8);
-            tmpC.setHex(B.roof[b.rcol % B.roof.length]).multiplyScalar(0.92);
-            flats.setColorAt(i * 2, tmpC);
-            tmpC.multiplyScalar(0.8);
-            flats.setColorAt(i * 2 + 1, tmpC);
-        });
-        for (const m of [walls, roofs, flats]) {
-            if (m.instanceColor) m.instanceColor.needsUpdate = true;
-            m.instanceMatrix.needsUpdate = true;
-            this.group.add(m);
+        const batches = new Map();
+        this.buildingInstances = new Map();
+        this.fractureTemplates = new Map();
+        this.damagedBuildings = new Map();
+        this.movingBuildings = new Set();
+        this.buildingTextures = [];
+        for (const building of this.world.buildings) {
+            if (building.dead) continue;
+            if (!batches.has(building.type)) batches.set(building.type, []);
+            batches.get(building.type).push(building);
+        }
+        for (const [type, buildings] of batches) {
+            const { geometry, material } = buildingTemplate(type, this.world.map.biome);
+            const mesh = instanced(geometry, material, buildings.length);
+            mesh.name = "buildings:" + type;
+            this.buildingTextures.push(material.map);
+            buildings.forEach((b, index) => {
+                setInst(mesh, index, b.x, b.y, b.z, -b.a, b.scale, b.scale, b.scale);
+                this.buildingInstances.set(b, { mesh, index });
+            });
+            mesh.instanceMatrix.needsUpdate = true;
+            this.group.add(mesh);
+            for (const b of buildings) if (b.broken?.size) this.breakPieces(b,b.broken,[0,0,0],0);
+        }
+    }
+
+    breakPieces(b, ids, dir, power) {
+        const instance=this.buildingInstances.get(b);
+        if (!instance) return;
+        let view=this.damagedBuildings.get(b);
+        if (!view) {
+            let template=this.fractureTemplates.get(b.type);
+            if (!template) {
+                template=buildingTemplate(b.type,this.world.map.biome,instance.mesh.material);
+                this.fractureTemplates.set(b.type,template);
+            }
+            view=new FractureView(template,b);
+            this.hide(instance.mesh,instance.index);
+            this.group.add(view.mesh);
+            this.damagedBuildings.set(b,view);
+        }
+        let budget = 160;
+        for (const moving of this.movingBuildings) budget -= this.damagedBuildings.get(moving).moving.length;
+        view.release(ids || view.template.byId.keys(),dir,power,budget);
+        if (view.moving.length || b.dead) this.movingBuildings.add(b);
+    }
+
+    updateFractures(dt) {
+        for (const b of this.movingBuildings) {
+            const view=this.damagedBuildings.get(b);
+            view.update(dt);
+            if (!view.moving.length) {
+                this.movingBuildings.delete(b);
+                if (b.dead) { view.dispose(); this.damagedBuildings.delete(b); }
+            }
         }
     }
 
@@ -489,7 +517,11 @@ export class WorldMesh {
 
     /** Изменения мира: падение деревьев, сломанные заборы и стога */
     onChange(e) {
-        if (e.type === "tree") this.placeTree(e.o);
+        if (e.type === "fracture") {
+            this.breakPieces(e.o,e.ids,e.direction,e.power);
+        } else if (e.type === "building") {
+            this.breakPieces(e.o,null,[0,-1,0],2);
+        } else if (e.type === "tree") this.placeTree(e.o);
         else if (e.type === "fence") {
             const f = e.o;
             // повалить забор
@@ -590,10 +622,14 @@ export class WorldMesh {
     }
 
     dispose() {
+        for (const view of this.damagedBuildings.values()) view.dispose();
+        for (const template of this.fractureTemplates.values()) template.geometry.dispose();
         this.group.traverse((o) => {
+            if (o.isInstancedMesh) o.dispose();
             if (o.geometry) o.geometry.dispose();
             if (o.material) for (const m of [].concat(o.material)) m.dispose();
         });
+        for (const tex of this.buildingTextures) tex.dispose();
         if (this.decalTex) this.decalTex.dispose();
     }
 }

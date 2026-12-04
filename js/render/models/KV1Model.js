@@ -261,10 +261,14 @@ const _dummy = new THREE.Object3D();
 /** Раскладка траков гусеницы по ленте со сдвигом offset (м) */
 export function layoutTrack(tr, offset, lift) {
     const x = tr.userData.side * TRACK.x;
+    const lowerLift = (z, y) => lift(z, y) * THREE.MathUtils.clamp(Math.min(
+        (z - SPROCKET.z) / (ROAD.z[0] - SPROCKET.z),
+        (IDLER.z - z) / (IDLER.z - ROAD.z.at(-1))), 0, 1);
     for (let i = 0; i < LINK_COUNT; i++) {
         const p = BELT.at(i * LINK_PITCH + offset);
-        const dy = lift ? lift(p.z, p.y) : 0;
-        const slope = lift ? (lift(p.z + 0.05, p.y) - dy) / 0.05 : 0;
+        const moving = lift && p.dz > 0;
+        const dy = moving ? lowerLift(p.z, p.y) : 0;
+        const slope = moving ? (lowerLift(p.z + 0.05, p.y) - dy) / 0.05 : 0;
         _dummy.position.set(x, p.y + dy, p.z);
         _dummy.rotation.set(Math.atan2(-p.dy - slope * p.dz, p.dz), 0, 0);
         _dummy.updateMatrix();
@@ -484,7 +488,18 @@ export function createKV1(options = {}) {
     for (const s of [1, -1]) {
         const shelfIn = V(s * 1.45, 1.0, 0);
         detail(hull, new THREE.Mesh(thin([V(s * H.halfUp, 1.29, 2.54), V(s * 1.67, 1.29, 2.54), V(s * 1.67, 1.29, -3.22), V(s * H.halfUp, 1.29, -3.22)], shelfIn)), "Надгусеничная полка", mats.paint, "ghost");
-        detail(hull, new THREE.Mesh(thin([V(s * 0.93, 1.29, 2.54), V(s * 1.67, 1.29, 2.54), V(s * 1.67, 1.02, 3.32), V(s * 0.93, 1.02, 3.32)], V(s * 1.3, 0.9, 2.6))), "Переднее крыло", mats.paint, "ghost");
+        // Плавное продолжение полки: загиб начинается над ленивцем.
+        const flap = new THREE.Shape();
+        const sheet = 0.006;
+        flap.moveTo(-2.54, 1.29);
+        flap.quadraticCurveTo(-3.08, 1.29, -3.32, 1.02);
+        flap.lineTo(-3.32, 1.02 - sheet);
+        flap.quadraticCurveTo(-3.08, 1.29 - sheet, -2.54, 1.29 - sheet);
+        flap.closePath();
+        const frontWing = new THREE.ExtrudeGeometry(flap, { depth: 1.67 - 0.93, bevelEnabled: false, curveSegments: 12 });
+        frontWing.rotateY(Math.PI / 2);
+        frontWing.translate(s > 0 ? 0.93 : -1.67, 0, 0);
+        detail(hull, new THREE.Mesh(frontWing), "Переднее крыло", mats.paint, "ghost");
         detail(hull, new THREE.Mesh(thin([V(s * H.halfUp, 1.29, -3.22), V(s * 1.67, 1.29, -3.22), V(s * 1.67, 1.12, -3.47), V(s * H.halfUp, 1.12, -3.47)], V(s * 1.45, 0.9, -3.0))), "Заднее крыло", mats.paint, "ghost");
         detail(hull, new THREE.Mesh(thin([V(s * 1.67, 1.29, 2.54), V(s * 1.67, 1.21, 2.54), V(s * 1.67, 1.21, -3.22), V(s * 1.67, 1.29, -3.22)], V(0, 1.25, 0))), "Отбортовка полки", mats.paint, "ghost");
         const boxes = s > 0 ? [[1.25, 0.95], [-1.55, 0.95]] : [[0.65, 0.95], [-2.05, 0.75]];
@@ -557,7 +572,8 @@ export function createKV1(options = {}) {
         ROAD.z.forEach((z, i) => {
             wheel(running(hull, dmesh(geoRoad, x, ROAD.y, z), `Опорный каток ${i + 1} (${sideName} борт), Ø600 мм`, mats.steel), ROAD.r, i);
             const pivot = V(s * 0.99, 0.60, z + 0.36), hub = V(s * 0.99, ROAD.y, z);
-            running(hull, limb(pivot, hub, 0.045, mats.darkSteel), "Балансир подвески", mats.darkSteel);
+            const arm = running(hull, limb(pivot, hub, 0.045, mats.darkSteel), "Балансир подвески", mats.darkSteel);
+            arm.userData.suspensionArm = { wheel: `wheel:${s}:${i}`, pivotY: pivot.y, pivotZ: pivot.z, length: pivot.distanceTo(hub) };
             running(hull, dmesh(cylGeo(0.075, 0.10, "x", 14), s * 0.95, 0.60, z + 0.36), "Кронштейн балансира", mats.paintDark);
             running(hull, dmesh(new THREE.BoxGeometry(0.08, 0.08, 0.14), s * 0.94, 0.80, z + 0.12), "Ограничитель хода балансира", mats.paintDark);
         });

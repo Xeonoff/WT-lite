@@ -96,7 +96,9 @@ test("On level ground the hull pitches up, dives under braking, rebounds and set
             else rebound = Math.max(rebound, v.pitch);
             if (i === hz) assert.ok(axle[0] > 0.02 && axle.at(-1) < -0.02, "load shifts to rear wheels");
         }
-        assert.ok(up > 0.02 && dive < -0.035 && rebound > 0.004);
+        assert.ok(up > 0.01 && up < 0.0215);
+        assert.ok(dive < -0.02 && dive > -0.0439);
+        assert.ok(rebound > 0.002 && rebound < 0.0092);
         assert.ok(Math.abs(v.pitch) < 0.001 && Math.abs(v.y) < 0.001);
         peaks.push(up);
     }
@@ -113,14 +115,14 @@ test("A moving right turn loads the left track, driving backwards loads the fron
         settleOnGround(v, world, 1 / 60);
         peak = Math.max(peak, Math.abs(v.roll));
     }
-    assert.ok(peak < 2.6 * Math.PI / 180, "excessive body roll at 21.6 km/h");
-    assert.ok(v.roll < -0.02);
+    assert.ok(peak < 1.27 * Math.PI / 180, "excessive body roll at 21.6 km/h");
+    assert.ok(v.roll < -0.008);
     assert.ok(v.suspension.travelY[0][2] > 0 && v.suspension.travelY[1][2] < 0);
     v.w = v.v = 0;
     settleOnGround(v, world);
     v.input.throttle = -1;
     for (let i = 0; i < 30; i++) { driveVehicle(v, 1 / 60); settleOnGround(v, world, 1 / 60); }
-    assert.ok(v.pitch < -0.01);
+    assert.ok(v.pitch < -0.004);
 });
 
 test("Slopes support all vehicle types with no residual wheel travel on a plane", () => {
@@ -154,7 +156,7 @@ test("A fallen trunk lifts its near wheel. A low rock is traversable, a tall roc
 
 test("Loaded wheels follow range crests; unloaded wheels reach droop and regain contact on exit", () => {
     const b = new Battle({ mode: "range", mapId: "prokhorovka", seed: 31, nation: "ussr", lineup: ["kv1"] });
-    for (const ramp of b.world.course) for (const id of ["t34_41", "kv1", "panther_d"]) {
+    for (const ramp of b.world.course) for (const id of ["bt7", "t34_41", "kv1", "panther_d"]) {
         const v = tank(id, ramp.x, ramp.z + ramp.run + 4, -Math.PI / 2);
         const hz = 60;
         v.v = 3;
@@ -187,5 +189,33 @@ test("Loaded wheels follow range crests; unloaded wheels reach droop and regain 
             }
         }
         if (ramp.rise > 1.5) assert.ok(airborne, id + " had no wheel unloading on the sharp crest");
+    }
+});
+
+test("A fast crest crossing preserves flight momentum until touchdown", () => {
+    const b = new Battle({ mode: "range", mapId: "prokhorovka", seed: 31, nation: "ussr", lineup: ["bt7"] });
+    const ramp = b.world.course[1];
+    b.world.terrain.course = [ramp];
+    for (const hz of [30, 60, 120]) {
+        const v = tank("bt7", ramp.x, ramp.z + ramp.run + 5, -Math.PI / 2);
+        v.v = 12;
+        settleOnGround(v, b.world);
+        const st = v.suspension;
+        let freeSteps = 0, previousFree = false, landed = false;
+        for (let i = 0; i < 4 * hz; i++) {
+            const pitch = v.pitch, rate = st.heaveRate;
+            v.z -= v.v / hz;
+            settleOnGround(v, b.world, 1 / hz);
+            const free = st.travelY.every(lane => lane.every(y => y <= -st.travel + 0.001));
+            if (free && previousFree) {
+                freeSteps++;
+                assert.ok(Math.abs((st.heaveRate - rate) * hz + 9.81) < 0.1);
+                assert.ok(Math.abs(v.pitch - pitch) * hz < 2, "hull snapped to the downhill grade");
+            }
+            if (!free && previousFree) landed = true;
+            previousFree = free;
+        }
+        assert.ok(freeSteps / hz > 0.4 && landed, "expected flight and landing");
+        assert.ok(Math.abs(v.y - b.world.h(v.x, v.z)) < 0.06);
     }
 });

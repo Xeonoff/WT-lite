@@ -2,6 +2,8 @@
  * Дымовой тест сервера: два бота-клиента создают комнату, расходятся по командам,
  * начинают бой, выезжают, едут и стреляют. Запуск: node server/smoke-test.mjs [ws://localhost:8080/ws]
  */
+import assert from "node:assert/strict";
+import { getVehicle } from "../js/data/VehicleBuild.js";
 import WebSocket from "ws";
 import { PROTO_VERSION } from "../js/net/Protocol.js";
 
@@ -26,25 +28,38 @@ function client(name) {
 const a = client("Alpha"), b = client("Bravo");
 await Promise.all([a.open, b.open]);
 a.send({ t: "hello", name: "Alpha", v: PROTO_VERSION });
-b.send({ t: "hello", name: "Bravo", v: PROTO_VERSION });
+b.send({ t: "hello", name: "Bravo", nation: "usa", lineups: { usa: ["m4a1", "m5a1"] }, v: PROTO_VERSION });
 await wait(200);
 a.send({ t: "create", name: "Тест", map: "prokhorovka", teamSize: 4 });
 await wait(200);
 const roomId = a.last.room.room.id;
 b.send({ t: "join", id: roomId });
 await wait(200);
+b.send({ t: "team", team: 0 });
+await wait(200);
+const allies = a.last.room.room.members;
+assert.deepEqual(allies.map(m => m.team), [0, 0]);
+assert.deepEqual(allies.map(m => m.nation), ["ussr", "usa"]);
+assert.deepEqual(allies[1].lineup, ["m4a1", "m5a1"]);
 b.send({ t: "team", team: 1 });
 a.send({ t: "lineup", ids: ["t34_41", "kv1"] });
-b.send({ t: "lineup", ids: ["pz4f2", "stug3f", "t34_41"] });   // чужая машина отбрасывается
+b.send({ t: "lineup", nation: "usa", ids: ["m4a1", "m10_gmc", "t34_41", "m4a1"] });   // чужая машина отбрасывается
 a.send({ t: "ready", v: true }); b.send({ t: "ready", v: true });
 await wait(200);
 const view = a.last.room.room;
+assert.deepEqual(view.members[1].lineup, ["m4a1", "m10_gmc"]);
+assert.equal(view.members[1].team, 1);
 console.log("room:", view.members.map((m) => `${m.name}[${m.team}] ${m.lineup.join(",")} ready=${m.ready}`).join(" | "));
 a.send({ t: "start" });
 await wait(500);
+assert.equal(b.last.start.me.nation, "usa");
+for (const team of [0, 1]) {
+    const bots = a.last.start.full.veh.filter(v => v.team === team);
+    assert.equal(new Set(bots.map(v => getVehicle(v.def).nation)).size, 3);
+}
 console.log("start A:", JSON.stringify(a.last.start && a.last.start.b), "vehicles in full:", a.last.start && a.last.start.full.veh.length);
 a.send({ t: "act", a: "spawn", id: "t34_41" });
-b.send({ t: "act", a: "spawn", id: "pz4f2" });
+b.send({ t: "act", a: "spawn", id: "m4a1" });
 let t0 = Date.now();
 while (Date.now() - t0 < 6000) {
     const sa = a.last.s, sb = b.last.s;
@@ -64,6 +79,17 @@ console.log("bytes of last snapshot:", JSON.stringify(s).length);
 a.send({ t: "chat", text: "привет <b>" });
 await wait(200);
 console.log("chat to B:", JSON.stringify(b.last.chat));
+assert.ok(a.events.pspawn && b.events.pspawn);
+b.send({ t: "leaveRoom" });
+await wait(200);
+b.send({ t: "lineups", nation: "germany", lineups: {germany: ["pz4f2"]} });
+b.send({ t: "join", id: roomId });
+await wait(400);
+assert.equal(b.counts.start, 2);
+assert.equal(b.last.start.me.team, 1);
+assert.equal(b.last.start.me.nation, "usa");
+assert.deepEqual(b.last.start.me.lineup, ["m4a1", "m10_gmc"]);
+assert.deepEqual(b.last.s.P.u, ["m4a1"]);
 a.ws.close(); b.ws.close();
 await wait(200);
 process.exit(0);

@@ -185,7 +185,7 @@
                     <label class="olField"><span>Режим</span><select id="olMode"><option value="domination">Превосходство (команды)</option><option value="duel">Дуэль 1 на 1</option><option value="boss">Битва с боссом «Ратте» (кооператив)</option></select></label>
                     <label class="olField"><span>Карта</span><select id="olMap"></select></label>
                     <label class="olField"><span id="olSizeL">Машин в команде</span><select id="olSize"></select></label>
-                    <p class="note">Свободные места занимают боты. Команды: СССР против Германии, сетап — из ангара (кнопка «Ангар» вверху — без отключения). В дуэли против вас — один игрок или бот с тем же числом машин.</p>
+                    <p class="note">Свободные места занимают боты. Выберите нацию своего сетапа в комнате. В каждой команде могут играть СССР, Германия и США. В дуэли против вас — один игрок или бот с тем же числом машин.</p>
                     <div class="btnrow"><button class="big" data-act="olCreate">СОЗДАТЬ</button></div>
                 </div>
             </div>
@@ -193,6 +193,7 @@
             <div id="olRoom" class="olRoomGrid hidden">
                 <div class="panel olCard">
                     <div class="olHead"><h3 id="olRoomTitle"></h3><span id="olRoomInfo" class="olMeta"></span></div>
+                    <div id="olNationPicker" role="group" aria-label="Нация сетапа"></div>
                     <div class="olTeams"><div class="olTeam" id="olTeam0"></div><div class="olTeam" id="olTeam1"></div></div>
                     <div id="olHostSet" class="olSet"></div>
                     <div class="btnrow">

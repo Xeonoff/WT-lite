@@ -1,6 +1,6 @@
 import { Config } from "../../core/Config.js";
 import { rnd } from "../../core/Utils.js";
-import { pickBotVehicle } from "./Domination.js";
+import { botNation, pickBotVehicle } from "./Domination.js";
 
 /**
  * Дуэль 1 на 1: по одной машине с каждой стороны, точек нет. Машины сетапа выезжают по очереди,
@@ -22,7 +22,7 @@ export class DuelMode {
             if (b.pilots.some((P) => P.team === team)) continue;
             const opp = b.pilots.find((P) => P.team !== team);
             const lives = opp ? Math.max(1, opp.lineup.length) : Config.DUEL.BOT_LIVES;
-            const bot = { team, nation: b.teamNation[team], lives, v: null, respawnT: 0, skill: Config.DUEL.BOT_SKILL };
+            const bot = { team, nation: botNation(b.seed, team), lives, v: null, respawnT: 0, skill: Config.DUEL.BOT_SKILL };
             this.bots.push(bot);
             this.spawnBot(bot);
         }

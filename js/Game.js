@@ -9,7 +9,7 @@ import { $, clamp, angDiff } from "./core/Utils.js";
 import { SHELLS } from "./data/Shells.js";
 import { CREW_SEATS } from "./data/Vehicles.js";
 import { MODES } from "./data/Maps.js";
-import { getVehicle, vehiclesOf } from "./data/VehicleBuild.js";
+import { ALL_VEHICLES, getVehicle, vehiclesOf } from "./data/VehicleBuild.js";
 import { Battle } from "./sim/Battle.js";
 import { raycastVehicle, traceShot, muzzleWorld, frameToHull, hullToWorld } from "./sim/Armor.js";
 import { probeShot } from "./sim/Projectiles.js";
@@ -74,7 +74,7 @@ export class Game {
 
     prewarmThumbs() {
         const nat = Profile.data.nation;
-        const order = [...vehiclesOf(nat), ...vehiclesOf(nat === "ussr" ? "germany" : "ussr")];
+        const order = [...vehiclesOf(nat), ...ALL_VEHICLES.filter(v => v.nation !== nat)];
         this.thumbQueue = order.map((v) => v.id);
     }
 
@@ -111,7 +111,7 @@ export class Game {
                 if (opts.mode === "range" && first) this.spawn(first);
                 else this.screens.openSpawn({ title: "ВЫБОР ТЕХНИКИ" });
                 const m = this.battle.world.map;
-                this.hud.banner(opts.mode === "range" ? "ПОЛИГОН" : m.name.toUpperCase(), opts.mode === "range" ? "Полоса препятствий справа от старта" : this.battle.weather.name.toLowerCase() + " · " + MODES[opts.mode].name.toLowerCase());
+                this.hud.banner(opts.mode === "range" ? "ПОЛИГОН" : m.name.toUpperCase(), opts.mode === "range" ? "Водоём слева от старта · полоса препятствий справа" : this.battle.weather.name.toLowerCase() + " · " + MODES[opts.mode].name.toLowerCase());
                 if (this.battle.weather.spotK < 0.8) setTimeout(() => this.hud.log(`${this.battle.weather.name}: дальность обнаружения снижена до ~${Math.round(Config.SPOT.RANGE * this.battle.weather.spotK)} м`, "tip", 7000), 1200);
             } catch (e) {
                 console.error(e);
@@ -431,7 +431,7 @@ export class Game {
 
     setViewT(t) {
         const s = this.camSubject();
-        if (this.camT === 0 && t > 0 && s) {
+        if (this.camTs === 0 && this.camT === 0 && t > 0 && s) {
             // камера разворачивается за корму машины (при наблюдении — за орудие)
             this.look.yaw = this.spec ? s.gunYaw() : s.a;
             this.look.pitch = Config.CAMERA.TP.PITCH;
@@ -485,7 +485,7 @@ export class Game {
             $("spawnScr").classList.contains("hidden");
     }
 
-    mouseLook() { return this.lookWanted() && this.camTs > 0.95 && document.pointerLockElement === $("gl"); }
+    mouseLook() { return this.lookWanted() && document.pointerLockElement === $("gl"); }
 
     sightOn() {
         const p = this.battle && this.battle.player;
@@ -517,53 +517,39 @@ export class Game {
         const T = Config.CAMERA.TP;
         const s = this.camSubject();
         const m = this.input.mouse;
+        const heading = s && (this.spec ? s.gunYaw() : s.a);
+        const headingChange = s && s === this.lastLookSubject ? angDiff(this.lastLookHeading, heading) : 0;
+        this.lastLookHeading = heading;
+        this.lastLookSubject = s;
         // сглаженный переход между видами
         this.camTs += clamp(this.camT - this.camTs, -dt * 2.2, dt * 2.2);
         if (Math.abs(this.camT - this.camTs) < 1e-3) this.camTs = this.camT;
-        // вход в прицел и выход из него сохраняют точку прицеливания
+        // Keep the viewing direction across optical changes. The previous aim
+        // point may be on a very close obstacle or even behind the new camera.
         const sightNow = this.sightOn();
-        if (sightNow !== !!this.wasSight) {
-            this.wasSight = sightNow;
-            this.retarget(sightNow);
-        }
         if (this.mouseLook()) {
             const sight = sightNow;
             const k = T.SENS * Settings.get("lookSens") * (sight ? T.SIGHT_FOV[this.sightZoom] / T.FOV : 1);
-            this.look.yaw += m.dx * k;
+            // A long render frame (e.g. an explosion) can deliver many mouse
+            // samples at once. Bound the angular step without queuing a second turn.
+            const motion = Math.hypot(m.dx, m.dy) * k;
+            const gain = k * Math.min(1, 12 * dt / (motion || 1));
             const [lo, hi] = sight ? T.SIGHT_PITCH : [T.PITCH_MIN, T.PITCH_MAX];
-            this.look.pitch = clamp(this.look.pitch - m.dy * k, lo, hi);
+            this.look.yaw += m.dx * gain;
+            const pitch = this.look.pitch - m.dy * gain;
+            // Ease back into a narrower sight range if the player entered it
+            // while looking steeply up or down.
+            const oldPitch = this.look.pitch;
+            this.look.pitch = clamp(pitch, Math.min(lo, oldPitch + dt), Math.max(hi, oldPitch - dt));
         } else if (s && this.camT > 0) {
             // без захвата мыши — камера держится за кормой, наведение курсором; при наблюдении — за орудием союзника
-            this.look.yaw += angDiff(this.look.yaw, this.spec ? s.gunYaw() : s.a) * Math.min(1, dt * 2.5);
+            this.look.yaw += headingChange;
             this.look.pitch += (T.PITCH - this.look.pitch) * Math.min(1, dt * 2);
         }
         m.dx = 0; m.dy = 0;
         // после гибели и в меню — обратно в вид сверху без захвата мыши
         if (!s && this.camT > 0) this.setViewT(0);
         if (!this.lookWanted()) this.releaseLock();
-    }
-
-    /** Повернуть взгляд так, чтобы из новой точки камеры центр экрана смотрел на прежнюю точку прицеливания */
-    retarget(sight) {
-        const T = Config.CAMERA.TP;
-        const p = this.battle && this.battle.player, a = this.aim.point;
-        if (!p || p.dead || !a) return;
-        const aimFrom = (c) => {
-            this.look.yaw = Math.atan2(a[2] - c[2], a[0] - c[0]);
-            this.look.pitch = Math.atan2(a[1] - c[1], Math.hypot(a[0] - c[0], a[2] - c[2]));
-        };
-        if (sight) {
-            aimFrom(hullToWorld(p, frameToHull(p, "gun", [0.25, 0.16, -0.32])));
-            this.look.pitch = clamp(this.look.pitch, T.SIGHT_PITCH[0], T.SIGHT_PITCH[1]);
-            return;
-        }
-        // камера вида сзади зависит от направления взгляда — несколько приближений
-        const d = p.def, P = [p.x, (p.y || 0) + d.dims.H + d.turret.h + 0.9, p.z];
-        for (let i = 0; i < 4; i++) {
-            const cy = Math.cos(this.look.pitch), D = [cy * Math.cos(this.look.yaw), Math.sin(this.look.pitch), cy * Math.sin(this.look.yaw)];
-            aimFrom([P[0] - D[0] * this.tpDist, Math.max(1.1, P[1] - D[1] * this.tpDist + 0.7), P[2] - D[2] * this.tpDist]);
-        }
-        this.look.pitch = clamp(this.look.pitch, T.PITCH_MIN, T.PITCH_MAX);
     }
 
     /** Машина, за которой идёт камера: своя живая или та, за которой наблюдаем */

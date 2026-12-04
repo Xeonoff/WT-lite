@@ -1,5 +1,5 @@
 import { Events } from "../../core/Events.js";
-import { vehiclesOf } from "../../data/VehicleBuild.js";
+import { ALL_VEHICLES } from "../../data/VehicleBuild.js";
 
 /** Полигон: неподвижные мишени под разными углами, автоматически восстанавливаются */
 export class RangeMode {
@@ -14,7 +14,7 @@ export class RangeMode {
         const S = b.world.S;
         let ids = b.opts.rangeTargets && b.opts.rangeTargets.length ? b.opts.rangeTargets.slice() : null;
         if (!ids) {
-            const enemy = vehiclesOf(b.enemyNation).sort((x, y) => x.br - y.br);
+            const enemy = ALL_VEHICLES.slice().sort((x, y) => x.br - y.br);
             ids = enemy.map((v) => v.id);
         }
         const layout = [

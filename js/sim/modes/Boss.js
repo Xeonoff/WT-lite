@@ -1,7 +1,7 @@
 import { Config } from "../../core/Config.js";
 import { Events } from "../../core/Events.js";
 import { rnd, clamp, uid } from "../../core/Utils.js";
-import { pickBotVehicle } from "./Domination.js";
+import { botNation, pickBotVehicle } from "./Domination.js";
 
 /** Сопровождение «Ратте»: средние машины и не больше одного «Тигра» одновременно */
 const ESCORT_POOL = [["pz4f2", 3], ["pz3j", 3], ["stug3f", 2]];
@@ -52,7 +52,7 @@ export class BossMode {
         // союзники — если игроков меньше, чем нужно для боя
         const allies = Math.max(0, C.TEAM_MIN - players);
         for (let i = 0; i < allies; i++) {
-            const id = pickBotVehicle(b.teamNation[0], Math.max(3, this.br - 0.5), i === 0 ? "heavy" : null);
+            const id = pickBotVehicle(botNation(b.seed, i), Math.max(3, this.br - 0.5), i === 0 ? "heavy" : null);
             const spp = b.world.spawns[0];
             const v = b.spawnVehicle(id, 0, spp.x + rnd(-spp.spread, spp.spread), spp.z + rnd(-6, 6), spp.a, { skill: C.ALLY_SKILL });
             v.flank = i % 2 ? 1 : -1;

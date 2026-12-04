@@ -8,6 +8,7 @@ import { damp, rnd, clamp, angDiff } from "../core/Utils.js";
 const lookDir = (yaw, pitch) => [Math.cos(pitch) * Math.cos(yaw), Math.sin(pitch), Math.cos(pitch) * Math.sin(yaw)];
 import { buildVehicleMesh, burnMesh, disposeVehicleMesh } from "./VehicleMesh.js";
 import { WorldMesh } from "./WorldMesh.js";
+import { BattleWater } from "./BattleWater.js";
 import { Particles } from "./Particles.js";
 import { Effects } from "./Effects.js";
 import { hullToWorld } from "../sim/Armor.js";
@@ -40,7 +41,7 @@ export class Scene3D {
 
         this.vmeshes = new Map();
         this.strikeZones = new Map();
-        this.cam = { x: 0, z: 0, gy: 0, h: Config.CAMERA.HEIGHT, shake: 0, sx: 0, sz: 0 };
+        this.cam = { x: 0, z: 0, gy: 0, h: Config.CAMERA.HEIGHT, shake: 0, shakePhase: 0, sx: 0, sz: 0 };
         this.raycaster = new THREE.Raycaster();
         this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
         this.tmpV = new THREE.Vector3();
@@ -87,6 +88,7 @@ export class Scene3D {
         this.biome = B;
         this.worldMesh = new WorldMesh(battle.world);
         this.scene.add(this.worldMesh.group);
+        this.water = new BattleWater(this.scene, battle.world, battle.weather);
         this.terrain = battle.world.terrain;
         this.particles.setTerrain(this.terrain);
         this.effects.setTerrain(this.terrain);
@@ -112,6 +114,8 @@ export class Scene3D {
     gy(x, z) { return this.terrain ? this.terrain.height(x, z) : 0; }
 
     unloadBattle() {
+        this.water?.dispose();
+        this.water = null;
         for (const [, vm] of this.vmeshes) this.removeVM(vm);
         this.vmeshes.clear();
         if (this.worldMesh) {
@@ -205,6 +209,7 @@ export class Scene3D {
                     vm.markAcc[s] -= 0.62;
                     const back = vm.markAcc[s] * sg;
                     const x = v.x - Math.sin(v.a) * off - Math.cos(v.a) * back, z = v.z + Math.cos(v.a) * off - Math.sin(v.a) * back;
+                    if (b.world.waterLevelAt(x, z) !== null) continue;
                     this.effects.trackMark(x, z, v.a, v.def.dims.tw);
                     if (vm.markAcc[s] >= 0.62) continue;
                     if (seen && Math.abs(v.v) > 3 && Math.random() < 0.55) {
@@ -227,7 +232,9 @@ export class Scene3D {
         for (const s of b.strikes) {
             if (s.n < s.total && Math.random() < dt * 9) this.particles.markerSmoke([s.x, this.gy(s.x, s.z), s.z], s.team === pt ? [0.35, 0.6, 0.95] : [0.95, 0.3, 0.2]);
         }
+        this.worldMesh?.updateFractures(dt);
         this.effects.syncTracers(b.shots, this.particles);
+        this.water.update(dt, b, this.camera);
         this.syncPickups(b.modeCtl.pickups, dt);
         if (this.worldMesh) this.worldMesh.updatePoints(b.modeCtl.points || (b.modeCtl.point ? [{ ...b.modeCtl.point, owner: -1, cap: b.modeCtl.cap }] : null), pt, b.time);
         this.particles.update(dt);
@@ -380,11 +387,10 @@ export class Scene3D {
             this.particles.muzzle(e.pos, e.dir, e.def.cal);
             this.particles.groundBlast(e.pos, e.def.cal, this.dust);
             if (e.def.cal >= 40) this.effects.flash(e.pos, 0xffb060, 6 + e.def.cal / 10, 0.12);
-            if (v.isPlayer) this.cam.shake = Math.max(this.cam.shake, 0.15 + e.def.cal / 300);
             // залп главного калибра «Ратте» трясёт камеру по всей округе
             if (e.def.cal >= 200) {
                 const d = Math.hypot(e.pos[0] - this.cam.x, e.pos[2] - this.cam.z);
-                if (d < 260) this.cam.shake = Math.max(this.cam.shake, 1.1 * (1 - d / 260));
+                if (!v.isPlayer && d < 260) this.cam.shake = Math.max(this.cam.shake, 1.1 * (1 - d / 260));
                 this.particles.groundBlast(e.pos, 160, this.dust);
             }
         });
@@ -402,8 +408,9 @@ export class Scene3D {
             if (e.inside) { this.particles.sparks(p, 10, [1, 0.5, 0.2]); return; }
             const w = this.battle.world;
             const low = e.y - this.gy(e.x, e.z) < 1.2;
-            if (low && w.river && !w.river.frozen && w.inWater(e.x, e.z)) {
-                this.particles.splash(p, 0.8 + e.size * 0.6);
+            const level = w.waterLevelAt(e.x, e.z);
+            if (level !== null && e.y <= level + 0.5) {
+                this.water.splash(e.x, e.z, Math.min(2.4, 0.8 + e.size), Math.min(3.2, 1 + e.size));
                 this.effects.flash(p, 0xff9a40, 6 * e.size, 0.15, 18);
                 return;
             }
@@ -422,7 +429,7 @@ export class Scene3D {
             if (!this.battle || e.shell.type === "HE") return;
             const p = [e.x, Math.max(this.gy(e.x, e.z) + 0.2, e.y), e.z];
             const w = this.battle.world;
-            if (e.kind === "ground" && w.river && !w.river.frozen && w.inWater(e.x, e.z)) this.particles.splash(p, 0.5);
+            if (e.kind === "ground" && w.waterLevelAt(e.x, e.z) !== null) this.water.splash(e.x, e.z, 0.85, 1.6);
             else if (e.kind === "ground") this.particles.dust(p, this.dust, 5, 3);
             else if (e.kind === "building") { this.particles.dust(p, [0.7, 0.66, 0.6], 6, 3); this.particles.debris(p, [0.5, 0.45, 0.4], 5); }
             else if (e.kind === "rock") { this.particles.dust(p, [0.6, 0.58, 0.54], 4, 3); this.particles.sparks(p, 5); }
@@ -479,7 +486,9 @@ export class Scene3D {
         const C = Config.CAMERA;
         let tx = focus.x, tz = focus.z;
         if (aim) {
-            const lead = binoc ? C.BINOC_LEAD : C.LEAD;
+            // При приближении к горизонту луч прицела может перескочить на сотни метров.
+            const topWeight = 1 - clamp((view?.t ?? 0) * 2, 0, 1);
+            const lead = (binoc ? C.BINOC_LEAD : C.LEAD) * topWeight;
             let dx = (aim[0] - focus.x) * lead, dz = (aim[2] - focus.z) * lead;
             const maxL = (binoc ? 1.1 : 0.55) * zoomH;
             const L = Math.hypot(dx, dz);
@@ -499,9 +508,10 @@ export class Scene3D {
         this.cam.gy = damp(this.cam.gy, this.gy(this.cam.x, this.cam.z), 4, dt);
         this.cam.h = damp(this.cam.h, zoomH * (binoc ? C.BINOC_ZOOM : 1), 5, dt);
         this.cam.shake = Math.max(0, this.cam.shake - dt * 2.2);
-        const sh = this.cam.shake * this.cam.shake * 1.4;
-        this.cam.sx = rnd(-sh, sh);
-        this.cam.sz = rnd(-sh, sh);
+        const sh = Math.min(this.cam.shake, 1.5) * 0.14;
+        this.cam.shakePhase = sh ? this.cam.shakePhase + dt * 30 : 0;
+        this.cam.sx = damp(this.cam.sx, sh * Math.sin(this.cam.shakePhase), 18, dt);
+        this.cam.sz = damp(this.cam.sz, sh * Math.sin(this.cam.shakePhase * 1.3), 18, dt);
         this.placeCamera(view);
     }
 
@@ -521,6 +531,22 @@ export class Scene3D {
         const t = view ? clamp(view.t, 0, 1) : 0;
         // от вида: дальность для дымки, центр и размер области теней
         let fogD = h / Math.cos(tilt), sx = x, sz = z, ext = h * 0.85 + 20;
+        const e = t * t * (3 - 2 * t);
+        const yawTop = -Math.PI / 2;
+        const prev = this.cam.orbitBlend ?? 0;
+        let yaw = this.cam.orbitYaw ?? yawTop;
+        if (e === 0) yaw = yawTop;
+        else if (e === 1) yaw = view.yaw;
+        else {
+            // Следуем за приращением курса. Повторный выбор кратчайшей дуги
+            // от севера каждый кадр переворачивал камеру при пересечении юга.
+            yaw += prev * angDiff(this.cam.lastLookYaw ?? view.yaw, view.yaw);
+            if (e > prev) yaw += angDiff(yaw, view.yaw) * (e - prev) / (1 - prev);
+            if (e < prev) yaw += angDiff(yaw, yawTop) * (prev - e) / prev;
+        }
+        this.cam.orbitYaw = yaw;
+        this.cam.orbitBlend = e;
+        this.cam.lastLookYaw = view?.yaw;
         this.hideOwn = !!(view && view.sight);
         if (view && view.sight) {
             // прицел наводчика: камера у прицела, направление — куда смотрит игрок
@@ -534,9 +560,7 @@ export class Scene3D {
         } else if (t > 1e-3) {
             // орбита вокруг точки обзора: из-под вертикали (вид сверху) за корму машины;
             // курс поворачивается к направлению взгляда, дистанция сокращается
-            const e = t * t * (3 - 2 * t);
-            const yawTop = -Math.PI / 2, pitchTop = -(Math.PI / 2 - Math.max(tilt, 0.02));
-            const yaw = yawTop + angDiff(yawTop, view.yaw) * e;
+            const pitchTop = -Math.PI / 2 + Math.max(tilt, 0.0001);
             const pitch = pitchTop + (view.pitch - pitchTop) * e;
             const R = (h / Math.cos(tilt)) * (1 - e) + view.dist * e;
             const P = view.pivot;

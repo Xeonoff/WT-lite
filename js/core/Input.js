@@ -19,9 +19,23 @@ export class Input {
         });
         addEventListener("keyup", (e) => { this.keys[e.code] = false; });
         addEventListener("blur", () => { this.keys = {}; this.resetPointer(); });
+        let firstLockedMove = false;
+        document.addEventListener("pointerlockchange", () => {
+            this.mouse.dx = this.mouse.dy = 0;
+            firstLockedMove = !!document.pointerLockElement;
+        });
         addEventListener("mousemove", (e) => {
             // при захвате мыши курсор стоит на месте — копим смещение для обзора
-            if (document.pointerLockElement) { this.mouse.overUI = false; this.mouse.dx += e.movementX; this.mouse.dy += e.movementY; return; }
+            if (document.pointerLockElement) {
+                this.mouse.overUI = false;
+                // Some browsers report the recentering of the OS cursor on lock.
+                if (!firstLockedMove) {
+                    this.mouse.dx += e.movementX;
+                    this.mouse.dy += e.movementY;
+                }
+                firstLockedMove = false;
+                return;
+            }
             this.mouse.x = e.clientX;
             this.mouse.y = e.clientY;
             this.mouse.overUI = !!(e.target && e.target.closest && e.target.closest(".ui-block"));

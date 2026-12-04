@@ -1,7 +1,7 @@
 import { Events } from "../core/Events.js";
 import { seeded, clamp, segObb, segCircle, circleObb, ptInObb, TAU, rayAabb } from "../core/Utils.js";
 import { rayConvex, raycastVehicle } from "./Armor.js";
-import { Terrain } from "./Terrain.js";
+import { Terrain, pondDistance } from "./Terrain.js";
 import { canMountRock } from "./Suspension.js";
 
 /** Луч в системе объекта, повёрнутого на угол a вокруг вертикали (как экземпляры в WorldMesh) */
@@ -10,6 +10,8 @@ function toLocal(o, a, p, d) {
     const x = p[0] - o.x, z = p[2] - o.z;
     return [[x * c - z * s, p[1] - (o.y || 0), x * s + z * c], [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c]];
 }
+import { brokenByImpact, fractureTemplate, rayFracture, wallSpans } from "./BuildingFracture.js";
+import { BUILDINGS, buildingType, roofPlanes } from "../data/Buildings.js";
 import { MAPS, BIOMES } from "../data/Maps.js";
 
 const CELL = 4;          // клетка навигационной сетки, м
@@ -28,6 +30,7 @@ export class World {
         this.rng = seeded(seed);
 
         this.buildings = [];
+        this.buildingRevision = 0;
         this.rocks = [];
         this.trees = [];
         this.bushes = [];
@@ -53,6 +56,8 @@ export class World {
         else this.genDesert();
 
         // рельеф строится по готовой разметке (площадки под зданиями, долины рек), затем объекты встают на землю
+        if (modeId !== "range" && this.buildings.length < 3) this.fillSparseSettlement();
+        this.ponds = this.placePonds();
         this.terrain = new Terrain(this);
         this.placeOnGround();
         this.buildSpatial();
@@ -65,7 +70,10 @@ export class World {
     placeOnGround() {
         const T = this.terrain;
         const at = (o) => { o.y = T.height(o.x, o.z); };
-        for (const b of this.buildings) at(b);
+        for (const b of this.buildings) {
+            at(b);
+            if (b.parentIndex !== undefined) b.y = this.buildings[b.parentIndex].y;
+        }
         // скалы слегка утоплены в склон
         for (const o of this.rocks) o.y = Math.min(T.height(o.x - o.r * 0.6, o.z), T.height(o.x + o.r * 0.6, o.z), T.height(o.x, o.z - o.r * 0.6), T.height(o.x, o.z + o.r * 0.6)) - 0.15;
         for (const list of [this.trees, this.bushes, this.fences, this.hay, this.hedges, this.points, this.spawns]) for (const o of list) at(o);
@@ -213,11 +221,47 @@ export class World {
         return best;
     }
 
-    inWater(x, z) {
-        const R = this.river;
-        if (!R) return false;
-        const n = this.riverNearest(x, z);
-        return n && n.d < R.w / 2;
+    placePonds() {
+        const S = this.S, ponds = [];
+        const sites = this.mode === "range" ? [[0.40, 0.81, 15, 11, 0.95]] : {
+            village: [[0.76, 0.71, 20, 13, 1.25]],
+            town: [[0.18, 0.82, 16, 11, 1.05]],
+            bocage: [[0.23, 0.31, 16, 10, 1.15], [0.74, 0.72, 13, 9, 0.9]],
+            desert: [[0.71, 0.28, 20, 12, 1.2]],
+        }[this.map.gen];
+        for (const [fx, fz, rx, rz, depth] of sites) {
+            // Search outwards from the intended site, leaving crossings and objectives dry.
+            const pad = Math.max(rx, rz) + 6;
+            for (let i = 0; i < 600; i++) {
+                const radius = 5 * Math.sqrt(i), angle = i * 2.399963;
+                const x = S * fx + radius * Math.cos(angle), z = S * fz + radius * Math.sin(angle);
+                if (Math.min(x, z, S-x, S-z) < pad || this.nearRoad(x,z,pad)) continue;
+                if (this.river && this.riverNearest(x,z).d < pad + this.river.w / 2 + 8) continue;
+                if (this.points.some(p => Math.hypot(p.x-x,p.z-z) < pad + p.r + 10)) continue;
+                if (this.spawns.some(p => Math.abs(p.x-x) < rx + p.spread + 4 && Math.abs(p.z-z) < rz + 16)) continue;
+                if (this.buildings.some(b => ptInObb(x,z,b,pad+4)) || this.hedges.some(h => ptInObb(x,z,h,pad))) continue;
+                if (ponds.some(p => Math.hypot(x-p.x,z-p.z) < pad + p.rx + 8)) continue;
+                ponds.push({ x, z, rx, rz, depth, phase: (this.seed % 997 + x + z) % TAU });
+                break;
+            }
+        }
+        // Remove props from the bed before assigning spatial and network indices.
+        for (const key of ["trees","bushes","hay","fences"]) {
+            this[key] = this[key].filter(o => !ponds.some(p =>
+                Math.hypot((o.x-p.x)/(p.rx + (o.r || o.hl || 1)), (o.z-p.z)/(p.rz + (o.r || o.hl || 1))) < 1));
+            this[key].forEach((o,i) => { if (o.idx !== undefined) o.idx = i; });
+        }
+        return ponds;
+    }
+
+    waterLevelAt(x, z) {
+        for (const p of this.ponds) {
+            if (Math.abs(x-p.x) <= p.rx && Math.abs(z-p.z) <= p.rz &&
+                pondDistance(p,x,z) <= 1 && this.h(x,z) < p.level) return p.level;
+        }
+        if (this.river && !this.river.frozen && this.h(x,z) < this.terrain.waterY &&
+            this.terrain.riverDist(x,z) <= this.river.w / 2 + 0.5) return this.terrain.waterY;
+        return null;
     }
 
     /** Река с переправами. Мосты ставятся там, где русло пересекают дороги */
@@ -267,24 +311,36 @@ export class World {
         }
     }
 
-    addBuilding(x, z, a, hl, hw, h, roof, kind = "house") {
-        const r = this.rng;
-        const b = { x, z, a, hl, hw, h, roof, kind, col: r.int(0, 9), rcol: r.int(0, 9) };
-        this.buildings.push(b);
-        return b;
+    tryBuilding(x, z, a, type, scale = 1) {
+        const spec = BUILDINGS[type], porch = type === "izba" ? BUILDINGS.porch : null;
+        const hl = spec.w * scale / 2, hw = spec.d * scale / 2;
+        const extension = porch ? porch.w * scale : 0;
+        const c = Math.cos(a), s = Math.sin(a);
+        const radius = Math.hypot(hl + extension / 2, hw);
+        if (!this.canPlace(x + extension / 2*c, z + extension / 2*s, radius, "solid")) return null;
+        const insert = (type, x, z) => {
+            const spec = BUILDINGS[type];
+            const b = { x, z, a, type, scale, hl: spec.w*scale/2, hw: spec.d*scale/2, h: spec.h*scale };
+            b.roofPlanes = roofPlanes(b, spec);
+            this.buildings.push(b);
+            return b;
+        };
+        const parentIndex = this.buildings.length;
+        const body = insert(type, x, z);
+        if (porch) {
+            const dx = hl + extension/2, dz = .15*scale;
+            insert("porch", x + dx*c - dz*s, z + dx*s + dz*c).parentIndex = parentIndex;
+        }
+        return body;
     }
 
-    tryBuilding(x, z, a, hl, hw, h, roof, kind) {
-        const rad = Math.hypot(hl, hw);
-        if (!this.canPlace(x, z, rad * 0.75, "solid")) return null;
-        // проверка пересечения с дорогами по углам
-        const c = Math.cos(a), s = Math.sin(a);
-        for (const [u, w] of [[hl, hw], [-hl, hw], [hl, -hw], [-hl, -hw], [0, 0]]) {
-            const px = x + u * c - w * s, pz = z + u * s + w * c;
-            if (this.nearRoad(px, pz, 1.2)) return null;
-            for (const p of this.points) if (Math.hypot(px - p.x, pz - p.z) < p.r + 7) return null;
+    fillSparseSettlement() {
+        const r = this.rng, S = this.S;
+        for (let i = 0; i < 160 && this.buildings.length < 3; i++) {
+            const x = S*r.range(.18,.82), z = S*r.range(.25,.75);
+            if (this.fences.some(f => ptInObb(x,z,f,8))) continue;
+            this.tryBuilding(x,z,r()*TAU,buildingType(this.map.gen, r));
         }
-        return this.addBuilding(x, z, a, hl, hw, h, roof, kind);
     }
 
     addTree(x, z, kind) {
@@ -393,7 +449,7 @@ export class World {
                 const px = x + Math.cos(ang + Math.PI / 2) * off * side;
                 const pz = z + Math.sin(ang + Math.PI / 2) * off * side;
                 const big = r() < 0.18;
-                const b = this.tryBuilding(px, pz, ang, big ? r.range(7, 9) : r.range(4, 5.2), big ? r.range(4.5, 5.5) : r.range(3, 3.8), big ? r.range(5.5, 6.5) : r.range(3.8, 4.8), "gable", big ? "barn" : "house");
+                const b = this.tryBuilding(px, pz, ang + (side > 0 ? Math.PI : 0), big ? "barn" : buildingType("village", r), r.range(.96, 1.18));
                 if (b && r() < 0.6) {
                     // забор вокруг двора
                     const bx = px + Math.cos(ang + Math.PI / 2) * side * (b.hw + 6), bz = pz + Math.sin(ang + Math.PI / 2) * side * (b.hw + 6);
@@ -426,12 +482,12 @@ export class World {
             const x = r.range(0.06, 0.94) * S, z = r.range(0.1, 0.9) * S, rr = r.range(1.4, 2.6);
             if (this.canPlace(x, z, rr, "solid")) this.addRock(x, z, rr, rr * 0.9);
         }
-        // руины / укрытия у точек флангов
+        // хозяйственные постройки у фланговых точек
         for (const p of this.points) {
             if (p === c) continue;
             for (let k = 0; k < 3; k++) {
                 const a = r() * TAU, d = p.r + r.range(10, 22);
-                this.tryBuilding(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, r() * TAU, r.range(3, 5), r.range(2.5, 3.5), r.range(2.2, 3.2), "none", "ruin");
+                this.tryBuilding(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, r() * TAU, "annex");
             }
             this.scatterBushes(p.x, p.z, p.r + 18, 8);
         }
@@ -465,17 +521,17 @@ export class World {
         this.makeRoad([[-10, S * r.range(0.35, 0.45)], [S * 0.3, cz + r.range(-25, 25)], [cx, cz], [S * 0.7, cz + r.range(-25, 25)], [S + 10, S * r.range(0.55, 0.65)]], 6);
         this.makeRoad([[cx + r.range(-20, 20), S + 10], [cx + r.range(-30, 30), S * 0.75], [cx, cz], [cx + r.range(-30, 30), S * 0.25], [cx + r.range(-20, 20), -10]], 5);
         // хутор и церковь в центре
-        this.tryBuilding(cx + 24, cz - 22, 0, 9, 5, 9, "gable", "church");
+        this.tryBuilding(cx + 24, cz - 22, Math.PI, "tower", 1.15);
         for (let k = 0; k < 14; k++) {
             const a = r() * Math.PI * 2, d = r.range(20, 60);
-            this.tryBuilding(cx + Math.cos(a) * d, cz + Math.sin(a) * d, r() < 0.5 ? 0 : Math.PI / 2, r.range(4, 6.5), r.range(3, 4.5), r.range(4, 6), "gable", "house");
+            this.tryBuilding(cx + Math.cos(a) * d, cz + Math.sin(a) * d, r() < 0.5 ? 0 : Math.PI / 2, buildingType("bocage", r), r.range(.95, 1.15));
         }
         // фермы у флангов
         for (const p of this.points) {
             if (p.x === cx && p.z === cz) continue;
             for (let k = 0; k < 4; k++) {
                 const a = r() * Math.PI * 2, d = r.range(p.r + 14, p.r + 32);
-                this.tryBuilding(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, r() < 0.5 ? 0 : Math.PI / 2, r.range(5, 8), r.range(3.5, 5), r.range(4.5, 6), "gable", "barn");
+                this.tryBuilding(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, r() < 0.5 ? 0 : Math.PI / 2, "barn", r.range(1, 1.35));
             }
         }
         // сетка полей с изгородями
@@ -533,14 +589,15 @@ export class World {
         }
         this.makeRoad([[S / 2 + r.range(-20, 20), S + 10], [S / 2, oz + nz * (BLK + ST)]], 8);
         this.makeRoad([[S / 2 + r.range(-20, 20), -10], [S / 2, oz - 10]], 8);
+        let clockTower = false;
         for (let i = 0; i < nx; i++) {
             for (let j = 0; j < nz; j++) {
                 const bx = ox + i * (BLK + ST) + BLK / 2, bz = oz + j * (BLK + ST) + BLK / 2;
                 const hasPoint = this.points.some((p) => Math.abs(p.x - bx) < BLK * 0.75 && Math.abs(p.z - bz) < BLK * 0.75);
                 if (hasPoint) {
-                    // площадь: только низкие руины по углам
+                    // площадь: только низкие пристройки по углам
                     for (const [u, w] of [[-1, -1], [1, 1]]) {
-                        this.tryBuilding(bx + u * BLK * 0.36, bz + w * BLK * 0.36, 0, r.range(2.5, 4), r.range(2, 3), 2.4, "none", "ruin");
+                        this.tryBuilding(bx + u * BLK * 0.36, bz + w * BLK * 0.36, 0, "annex");
                     }
                     this.scatterBushes(bx, bz, BLK * 0.5, 3);
                     continue;
@@ -548,15 +605,14 @@ export class World {
                 const layout = r.int(0, 3);
                 const ruin = () => r() < 0.22;
                 if (layout === 0) {
-                    const rn = ruin();
-                    this.tryBuilding(bx, bz, 0, BLK * 0.36, BLK * 0.3, rn ? r.range(2.2, 3) : r.range(8, 12), rn ? "none" : r() < 0.6 ? "flat" : "gable", rn ? "ruin" : "block");
+                    const type = clockTower ? (ruin() ? "annex" : "flats") : "tower";
+                    if (this.tryBuilding(bx, bz, 0, type, r.range(1.05, 1.35)) && type === "tower") clockTower = true;
                 } else {
                     const q = BLK * 0.24;
                     for (const [u, w] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
                         if (layout === 1 && r() < 0.35) continue;
                         const rn = ruin();
-                        const hl = r.range(q * 0.7, q * 0.95), hw = r.range(q * 0.6, q * 0.9);
-                        this.tryBuilding(bx + u * q, bz + w * q, r() < 0.5 ? 0 : Math.PI / 2, hl, hw, rn ? r.range(2, 3) : r.range(6, 10), rn ? "none" : r() < 0.5 ? "gable" : "flat", rn ? "ruin" : "house");
+                        this.tryBuilding(bx + u * q, bz + w * q, w > 0 ? 0 : Math.PI, rn ? "annex" : buildingType("town", r), r.range(.95, 1.15));
                     }
                 }
             }
@@ -609,8 +665,7 @@ export class World {
         for (const v of villages) {
             for (let k = 0; k < 16; k++) {
                 const a = r() * TAU, d = r.range(v.r + 10, v.r + 46);
-                const hl = r.range(3.5, 6), hw = r.range(3, 5);
-                this.tryBuilding(v.x + Math.cos(a) * d, v.z + Math.sin(a) * d, r() < 0.5 ? 0 : Math.PI / 2, hl, hw, r.range(3.2, 5), "flat", "adobe");
+                this.tryBuilding(v.x + Math.cos(a) * d, v.z + Math.sin(a) * d, a + Math.PI/2, buildingType("desert", r), r.range(.94, 1.25));
             }
             this.scatterTrees(v.x, v.z, v.r + 40, 10, "palm");
             for (let k = 0; k < 4; k++) {
@@ -640,8 +695,16 @@ export class World {
         this.terrainPads = [{ x: lane, z: S - 74, hl: 9, hw: 32, blend: 5 }];
         this.makeRoad([[S / 2, S + 10], [S / 2, -10]], 7);
         this.makeRoad([[S / 2, S - 40], [lane, S - 46], [lane, S - 103]], 6, "path");
+        // Служебный двор справа от огневой директрисы, пост наблюдения за мишенями.
+        this.tryBuilding(S*.72, S-33, Math.PI/2, "barn", 1.35);
+        this.tryBuilding(S*.72, S-48, Math.PI/2, "annex");
+        this.tryBuilding(S*.83, S-63, Math.PI/2, this.map.biome === "desert" ? "adobe" : "tower");
+        this.makeRoad([[S/2,S-27],[S*.61,S-29],[S*.69,S-33],[S*.69,S-49]], 3.6, "path");
         for (let i = 0; i < 6; i++) this.addRock(r.range(0.1, 0.25) * S, r.range(0.2, 0.8) * S, r.range(2, 4), r.range(2, 3.5));
-        for (let i = 0; i < 6; i++) this.addRock(r.range(0.75, 0.9) * S, r.range(0.2, 0.8) * S, r.range(2, 4), r.range(2, 3.5));
+        for (let i = 0; i < 6; i++) {
+            const x = r.range(.75,.9)*S, z = r.range(.2,.8)*S, radius = r.range(2,4);
+            if (this.canPlace(x,z,radius,"solid")) this.addRock(x,z,radius,r.range(2,3.5));
+        }
         this.treeLine(20, 20, S - 20, 20, this.biome.treeKind, 0.05);
         this.treeLine(15, 30, 15, S - 30, this.biome.treeKind, 0.1);
         this.treeLine(S - 15, 30, S - 15, S - 30, this.biome.treeKind, 0.1);
@@ -713,7 +776,7 @@ export class World {
 
     /**
      * Точное пересечение луча с препятствием (для снарядов и прицела), м от p0 или −1.
-     * Совпадает с тем, что нарисовано: стены и двускатная крыша / парапет, скала-эллипсоид,
+     * Совпадает с тем, что нарисовано: стены и скаты крыши, скала-эллипсоид,
      * подбитая машина — по её броне (без сорванной башни).
      */
     rayObstacle(type, o, p0, d, L) {
@@ -737,23 +800,17 @@ export class World {
         }
         if (type === "building") {
             const [lp, ld] = toLocal(o, o.a, p0, d);
+            if (o.broken) {
+                const bounds=rayAabb(lp,ld,[-o.hl-.2*o.scale,0,-o.hw],
+                    [o.hl+.2*o.scale,o.h+BUILDINGS[o.type].rise*o.scale,o.hw],L);
+                return bounds ? rayFracture(o,lp,ld,L) : -1;
+            }
             let best = -1;
             const take = (t) => { if (t >= 0 && t <= L && (best < 0 || t < best)) best = t; };
             const w = rayAabb(lp, ld, [-o.hl, 0, -o.hw], [o.hl, o.h, o.hw], L);
             if (w) take(Math.max(0, w.t0));
-            if (o.roof === "gable") {
-                // скат вдоль длинной стороны, свесы как у модели
-                const rh = Math.min(o.hw * 1.1, 3.4), wz = o.hw + 0.4, len = Math.hypot(rh, wz);
-                const planes = [
-                    { n: [0, -1, 0], d: -o.h }, { n: [1, 0, 0], d: o.hl + 0.3 }, { n: [-1, 0, 0], d: o.hl + 0.3 },
-                    { n: [0, wz / len, rh / len], d: (wz / len) * (o.h + rh) }, { n: [0, wz / len, -rh / len], d: (wz / len) * (o.h + rh) },
-                ];
-                const r = rayConvex(lp, ld, planes, L);
-                if (r && r.t0 >= 0) take(r.t0);
-            } else if (o.roof === "flat") {
-                const r = rayAabb(lp, ld, [-o.hl - 0.15, o.h, -o.hw - 0.15], [o.hl + 0.15, o.h + 0.35, o.hw + 0.15], L);
-                if (r) take(Math.max(0, r.t0));
-            }
+            const roof = rayConvex(lp, ld, o.roofPlanes, L);
+            if (roof) take(Math.max(0, roof.t0));
             return best;
         }
         return -1;
@@ -773,7 +830,11 @@ export class World {
         for (const e of cand) {
             const o = e.o;
             switch (e.type) {
-                case "building": if (segObb(x1, z1, x2, z2, o) >= 0) return false; break;
+                case "building": {
+                    const delta = [x2-x1, y2-y1, z2-z1];
+                    if (this.rayObstacle("building", o, [x1,y1,z1], delta, 1) >= 0) return false;
+                    break;
+                }
                 case "rock": if (o.h > 1.6 && segCircle(x1, z1, x2, z2, o.x, o.z, o.r * 0.85) >= 0) return false; break;
                 case "hay": if (o.alive && segCircle(x1, z1, x2, z2, o.x, o.z, o.r) >= 0) return false; break;
                 case "hedge": if (o.alive && segObb(x1, z1, x2, z2, o) >= 0) {
@@ -829,14 +890,39 @@ export class World {
         this.markNavObbCost(o, 1.5, 0);
         Events.emit("worldChange", { type: "hedge", o });
     }
+    damageBuilding(b, point, direction, kind, power) {
+        if (b.dead) return;
+        const ids = brokenByImpact(b, point, kind, power);
+        if (ids.length) this.applyBuildingBreak(b, ids, direction, power);
+    }
+
+    applyBuildingBreak(b, ids, direction, power) {
+        if (b.dead) return;
+        b.broken ??= new Set();
+        const fresh = ids.filter(id => !b.broken.has(id));
+        if (!fresh.length) return;
+        for (const id of fresh) b.broken.add(id);
+        b.spans = wallSpans(b);
+        b.vehicleSpans = new Map();
+        Events.emit("worldChange", { type: "fracture", o: b, ids: fresh, direction, power });
+        if (b.broken.size === fractureTemplate(b.type).parts.length) this.crushBuilding(b);
+        else this.refreshBuildingNav(b);
+    }
+
     /** Здание раздавлено сверхтяжёлой машиной: исчезает из мира, клетки навигации освобождаются */
     crushBuilding(b) {
         if (b.dead) return;
         b.dead = true;
+        this.buildingRevision++;
         for (const bk of this.buckets) {
             const k = bk.findIndex((e) => e.o === b);
             if (k >= 0) bk.splice(k, 1);
         }
+        this.refreshBuildingNav(b);
+        Events.emit("worldChange", { type: "building", o: b });
+    }
+
+    refreshBuildingNav(b) {
         const n = this.nn, CELLN = CELL;
         const R = Math.hypot(b.hl, b.hw) + 2.6;
         const i0 = clamp(Math.floor((b.x - R) / CELLN), 0, n - 1), i1 = clamp(Math.floor((b.x + R) / CELLN), 0, n - 1);
@@ -845,15 +931,20 @@ export class World {
             if (ptInObb((i + 0.5) * CELLN, (j + 0.5) * CELLN, b, 2.6)) this.blocked[j * n + i] = 0;
         }
         // соседние здания и скалы снова занимают свои клетки
-        for (const o of this.buildings) if (!o.dead && Math.hypot(o.x - b.x, o.z - b.z) < R + 20) this.markNavObb(o, 2.6);
+        for (const o of this.buildings) if (!o.dead && Math.hypot(o.x - b.x, o.z - b.z) < R + 20) {
+            for (const wall of o.spans || [o]) this.markNavObb(wall, 2.6);
+        }
         for (const o of this.rocks) if (Math.hypot(o.x - b.x, o.z - b.z) < R + 10) this.markNavRock(o);
-        Events.emit("worldChange", { type: "building", o: b });
     }
 
-    blastObstacles(x, z, R) {
+    blastObstacles(x, z, R, y = this.h(x,z)) {
         for (const e of this.query(x, z, R + 2)) {
             const o = e.o;
             const d = Math.hypot(o.x - x, o.z - z);
+            if (e.type === "building" && d <= R + Math.hypot(o.hl,o.hw)) {
+                const distance = Math.max(1,d);
+                this.damageBuilding(o,[x,y,z],[(o.x-x)/distance,.3,(o.z-z)/distance],"blast",Math.min(4,R));
+            }
             if (e.type === "hedge" && o.alive && R > 2.6 && d < R * 0.55 + o.hl * 0.5) { this.breakHedge(o); continue; }
             if (e.type === "fence" && o.alive && d < R + o.hl) this.breakFence(o);
             else if (e.type === "hay" && o.alive && d < R + o.r) this.breakHay(o);
@@ -1084,11 +1175,19 @@ export function collideStatic(world, v, obb, dt) {
             continue;
         }
         if (e.type === "building" || (e.type === "wreck" && o.v !== v)) {
-            const box = { x: obb.x + px, z: obb.z + pz, a: obb.a, hl: obb.hl, hw: obb.hw };
-            const m = obbObbLocal(box, o);
-            if (m) {
-                contact(m.nx, m.nz, o);
-                px += m.x; pz += m.z;
+            let spans = [o];
+            if (o.vehicleSpans) {
+                const height = v.def.dims.H + v.def.turret.h;
+                if (!o.vehicleSpans.has(height)) o.vehicleSpans.set(height, wallSpans(o, height));
+                spans = o.vehicleSpans.get(height);
+            }
+            for (const wall of spans) {
+                const box = { x: obb.x + px, z: obb.z + pz, a: obb.a, hl: obb.hl, hw: obb.hw };
+                const m = obbObbLocal(box, wall);
+                if (m) {
+                    contact(m.nx, m.nz, wall);
+                    px += m.x; pz += m.z;
+                }
             }
         } else if (e.type === "rock" || e.type === "water") {
             if (e.type === "rock" && canMountRock(v, o)) continue;

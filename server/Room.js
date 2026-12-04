@@ -6,14 +6,15 @@ import { Battle } from "../js/sim/Battle.js";
 import { Brain } from "../js/sim/AI.js";
 import { rollDrop } from "../js/data/Archive.js";
 import { Events } from "../js/core/Events.js";
-import { getVehicle, vehiclesOf } from "../js/data/VehicleBuild.js";
+import { vehiclesOf } from "../js/data/VehicleBuild.js";
+import { NATIONS, VEHICLES } from "../js/data/Vehicles.js";
 import { MAPS, MAP_ORDER, WEATHER } from "../js/data/Maps.js";
 import { SHELLS } from "../js/data/Shells.js";
 import {
     TICK_HZ, SNAP_EVERY, packVehicle, packOwn, packRes, packShot, WORLD_LISTS, rv, rd, r2, cleanName,
 } from "../js/net/Protocol.js";
 
-export const NATIONS = ["ussr", "germany"];
+
 const LINEUP_MAX = 4;
 const BACK_TO_LOBBY = 12;          // с после конца боя
 const INPUT_TIMEOUT = 2.5;         // с без ввода — машина останавливается
@@ -38,8 +39,8 @@ export class Room {
         this.hostId = host.id;
         this.settings = { mode: "domination", map: "random", weather: "random", teamSize: 6 };
         this.pilotsByKey = new Map();     // игрок (по ключу браузера) → пилот текущего боя
+        this.members = new Map();
         this.applySettings(opts);
-        this.members = new Map();     // clientId -> { client, team, lineup, ready, pilot }
         this.state = "lobby";
         this.battle = null;
         this.onEmpty = onEmpty;
@@ -48,25 +49,31 @@ export class Room {
 
     applySettings(o) {
         const S = this.settings;
+        const previousMode = S.mode;
+        const members = [...this.members.values()];
         if (o.map === "random" || MAPS[o.map]) S.map = o.map;
         if (o.weather === "random" || WEATHER[o.weather]) S.weather = o.weather;
         if (o.mode === "domination" || o.mode === "duel" || o.mode === "boss") S.mode = o.mode;
         if (Number.isFinite(+o.teamSize)) S.teamSize = Math.max(2, Math.min(8, Math.round(+o.teamSize)));
+        if ((S.mode === "duel" && members.length > 2) || (S.mode === "boss" && members.length > 8)) S.mode = previousMode;
         // дуэль — один на один; битва с боссом — teamSize игроков в одной команде
         if (S.mode === "duel") S.teamSize = 1;
         else if (S.teamSize < 2) S.teamSize = S.mode === "boss" ? 4 : 6;
+        if (S.mode === "boss") {
+            S.teamSize = Math.max(S.teamSize, members.length);
+            for (const m of members) m.team = 0;
+        } else {
+            S.teamSize = Math.max(S.teamSize, Math.ceil(members.length / 2));
+            for (const m of members) {
+                if (this.teamCount(m.team) > S.teamSize ||
+                    (previousMode === "boss" && this.teamCount(m.team) > this.teamCount(1 - m.team) + 1)) m.team = 1 - m.team;
+            }
+        }
     }
 
-    /** Сетап игрока для нации команды: присланный клиентом (проверенный) или машины I ранга */
-    lineupFor(client, team) {
-        const nation = NATIONS[team];
-        const ids = client.lineups && Array.isArray(client.lineups[nation]) ? client.lineups[nation] : [];
-        const ok = [];
-        for (const id of ids) {
-            const d = typeof id === "string" && getVehicle(id);
-            if (d && d.nation === nation && !ok.includes(id) && ok.length < LINEUP_MAX) ok.push(id);
-        }
-        return ok.length ? ok : defaultLineup(team);
+    lineupFor(client, nation) {
+        const ids = client.lineups?.[nation];
+        return validLineup(ids, nation);
     }
 
     /* ─────────── Лобби ─────────── */
@@ -81,7 +88,7 @@ export class Room {
     view() {
         return {
             id: this.id, name: this.name, host: this.hostId, state: this.state, settings: this.settings,
-            members: [...this.members.values()].map((m) => ({ id: m.client.id, name: m.client.name, team: m.team, ready: m.ready, lineup: m.lineup, inBattle: !!m.pilot })),
+            members: [...this.members.values()].map((m) => ({ id: m.client.id, name: m.client.name, team: m.team, nation: m.nation, ready: m.ready, lineup: m.lineup, inBattle: !!m.pilot })),
             chat: this.chatLog.slice(-30),
         };
     }
@@ -95,12 +102,12 @@ export class Room {
 
     teamCount(team) { let n = 0; for (const m of this.members.values()) if (m.team === team) n++; return n; }
 
-    /** Мест в комнате: в битве с боссом все игроки — одна команда (колонка — только нация сетапа) */
+    /** Мест в комнате: в битве с боссом все игроки — одна команда */
     capacity() { return this.settings.mode === "boss" ? this.settings.teamSize : this.settings.teamSize * 2; }
-    /** Пилот в бою: команда и нация (в битве с боссом команда одна, нация — по колонке) */
+    /** Пилот в бою: команда и нация */
     pilotOf(m) {
         const boss = this.settings.mode === "boss";
-        return { id: m.client.id, name: m.client.name, team: boss ? 0 : m.team, nation: NATIONS[m.team], lineup: m.lineup, equipment: m.client.equipment };
+        return { id: m.client.id, name: m.client.name, team: boss ? 0 : m.team, nation: m.nation, lineup: m.lineup, equipment: m.client.equipment };
     }
 
     add(client) {
@@ -108,8 +115,10 @@ export class Room {
         let prev = this.state === "battle" ? this.pilotsByKey.get(client.key) : null;
         // тот же игрок уже в комнате (вторая вкладка) — прежнего пилота не отдаём
         if (prev && [...this.members.values()].some((o) => o.pilot === prev || o.oldPilot === prev)) prev = null;
-        const team = prev ? Math.max(0, NATIONS.indexOf(prev.nation)) : this.teamCount(0) <= this.teamCount(1) ? 0 : 1;
-        const m = { client, team, lineup: this.lineupFor(client, team), ready: false, pilot: null };
+        const team = prev?.team ?? (this.settings.mode === "boss" || this.teamCount(0) <= this.teamCount(1) ? 0 : 1);
+        const nation = prev?.nation ?? (Object.hasOwn(NATIONS, client.nation) ? client.nation : "ussr");
+        const lineup = prev ? prev.lineup.map(slot => slot.id) : this.lineupFor(client, nation);
+        const m = { client, team, nation, lineup, ready: false, pilot: null };
         this.members.set(client.id, m);
         client.room = this;
         this.pushView();
@@ -134,24 +143,22 @@ export class Room {
     setTeam(client, team) {
         const m = this.members.get(client.id);
         if (!m || this.state !== "lobby" || (team !== 0 && team !== 1)) return;
-        if (m.team !== team && this.settings.mode !== "boss" && this.teamCount(team) >= this.settings.teamSize) return;
-        if (m.team !== team) m.lineup = this.lineupFor(client, team);
+        if (this.settings.mode === "boss" || m.team === team || this.teamCount(team) >= this.settings.teamSize) return;
         m.team = team;
         m.ready = false;
         this.pushView();
     }
 
-    setLineup(client, ids) {
+    setLineup(client, ids, nation) {
         const m = this.members.get(client.id);
-        if (!m || !Array.isArray(ids)) return;
-        const nation = NATIONS[m.team];
-        const ok = [];
-        for (const id of ids) {
-            const d = typeof id === "string" && getVehicle(id);
-            if (d && d.nation === nation && !ok.includes(id) && ok.length < LINEUP_MAX) ok.push(id);
-        }
-        m.lineup = ok;
-        if (!ok.length) m.ready = false;
+        if (!m || this.state !== "lobby" || !Object.hasOwn(NATIONS, nation)) return;
+        const lineup = validLineup(ids, nation);
+        client.nation = nation;
+        (client.lineups ??= {})[nation] = lineup;
+        if (m.nation === nation && lineup.join() === m.lineup.join()) return;
+        m.nation = nation;
+        m.lineup = lineup;
+        m.ready = false;
         this.pushView();
     }
 
@@ -181,7 +188,7 @@ export class Room {
         const mapId = S.map === "random" ? MAP_ORDER[Math.floor(Math.random() * MAP_ORDER.length)] : S.map;
         const pilots = ready.map((m) => this.pilotOf(m));
         this.run(() => {
-            this.battle = new Battle({ mode: S.mode, mapId, seed: 1 + Math.floor(Math.random() * 1e9), weather: S.weather, nations: NATIONS, pilots, teamSize: S.teamSize });
+            this.battle = new Battle({ mode: S.mode, mapId, seed: 1 + Math.floor(Math.random() * 1e9), weather: S.weather, pilots, teamSize: S.teamSize });
         });
         this.queue = null;
         const b = this.battle;
@@ -209,7 +216,7 @@ export class Room {
     /** Подключение к уже идущему бою */
     joinBattle(m) {
         const b = this.battle;
-        if (!m.lineup.length) m.lineup = this.lineupFor(m.client, m.team);
+        if (!m.lineup.length) m.lineup = this.lineupFor(m.client, m.nation);
         m.pilot = b.addPilot(this.pilotOf(m));
         this.pilotsByKey.set(m.client.key, m.pilot);
         this.sendStart(m);
@@ -219,7 +226,7 @@ export class Room {
         const b = this.battle, P = m.pilot;
         m.client.send({
             t: "start",
-            b: { mode: b.mode, mapId: b.world.mapId || b.opts.mapId, seed: b.seed, weather: b.weatherId, nations: b.teamNation, br: b.lineupBR, teamSize: this.settings.teamSize },
+            b: { mode: b.mode, mapId: b.world.mapId || b.opts.mapId, seed: b.seed, weather: b.weatherId, br: b.lineupBR, teamSize: this.settings.teamSize },
             me: { pid: P.id, name: P.name, team: P.team, nation: P.nation, lineup: P.lineup.map((l) => l.id) },
             full: this.fullState(),
         });
@@ -231,7 +238,8 @@ export class Room {
         return {
             tm: r2(b.time),
             veh: b.vehicles.map((v) => this.spawnInfo(v)),
-            wc: this.worldLog,
+            wc: this.worldLog.concat(b.world.buildings.flatMap((o,i) => !o.dead && o.broken?.size
+                ? [{e:"wc",ty:"fracture",i,ids:[...o.broken]}] : [])),
             pts: b.modeCtl.points.map((p) => [p.owner, r2(p.prog)]),
         };
     }
@@ -415,7 +423,9 @@ export class Room {
                 const i = list ? list.indexOf(e.o) : -1;
                 if (i < 0) break;
                 const ev = { e: "wc", ty: e.type, i, a: e.o.fallA !== undefined ? r2(e.o.fallA) : 0 };
-                this.worldLog.push(ev);
+                if (e.type === "fracture") {
+                    Object.assign(ev, {ids:e.ids, dir:rd(e.direction), power:r2(e.power)});
+                } else this.worldLog.push(ev);
                 all(ev);
                 break;
             }
@@ -493,7 +503,13 @@ export class Room {
     backToLobby() {
         this.stop();
         this.state = "lobby";
-        for (const m of this.members.values()) { m.pilot = null; m.oldPilot = null; m.input = null; }
+        for (const m of this.members.values()) {
+            m.pilot = null;
+            m.oldPilot = null;
+            m.input = null;
+            m.nation = Object.hasOwn(NATIONS, m.client.nation) ? m.client.nation : m.nation;
+            m.lineup = this.lineupFor(m.client, m.nation);
+        }
         this.pilotsByKey = new Map();
         this.pushView();
     }
@@ -529,7 +545,10 @@ export class Room {
     }
 }
 
-/** Сетап по умолчанию — машины первого ранга нации команды */
-export function defaultLineup(team) {
-    return vehiclesOf(NATIONS[team]).filter((v) => v.rank === 1).slice(0, LINEUP_MAX).map((v) => v.id);
+/** В сетап входят только игровые машины выбранной ветки. По умолчанию выдаём первый ранг. */
+function validLineup(ids, nation) {
+    const valid = Array.isArray(ids) ? ids.filter(id =>
+        typeof id === "string" && Object.hasOwn(VEHICLES, id) && VEHICLES[id].nation === nation) : [];
+    if (valid.length) return [...new Set(valid)].slice(0, LINEUP_MAX);
+    return vehiclesOf(nation).filter((v) => v.rank === 1).slice(0, LINEUP_MAX).map((v) => v.id);
 }

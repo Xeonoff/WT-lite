@@ -3,6 +3,13 @@ import { Events } from "../../core/Events.js";
 import { rnd } from "../../core/Utils.js";
 import { vehiclesOf } from "../../data/VehicleBuild.js";
 
+import { NATIONS } from "../../data/Vehicles.js";
+
+const botNations = Object.keys(NATIONS);
+export function botNation(seed, slot) {
+    return botNations[(seed + slot) % botNations.length];
+}
+
 /** Подбор техники бота по боевому рейтингу и ролям */
 export function pickBotVehicle(nation, br, roleBias) {
     const all = vehiclesOf(nation);
@@ -38,9 +45,8 @@ export class DominationMode {
         for (let team = 0; team < 2; team++) {
             // живые игроки занимают места ботов
             const n = Math.max(0, size - b.pilots.filter((P) => P.team === team).length);
-            const nation = b.teamNation[team];
             for (let i = 0; i < n; i++) {
-                const bot = { team, nation, lives: C.BOT_LIVES, v: null, respawnT: rnd(0, 1.5), skill: rnd(0.45, 0.8), role: roles[i % roles.length] };
+                const bot = { team, nation: botNation(b.seed, i + team), lives: C.BOT_LIVES, v: null, respawnT: rnd(0, 1.5), skill: rnd(0.45, 0.8), role: roles[i % roles.length] };
                 this.bots.push(bot);
             }
         }

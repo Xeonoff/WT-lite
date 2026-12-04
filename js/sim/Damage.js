@@ -385,7 +385,7 @@ function heDirect(ctx, targets, hit, ev, s) {
 export function heSplash(battle, wp, s, shooter, directTarget) {
     const bp = blastParams(s);
     const R = bp.splash;
-    battle.world.blastObstacles(wp[0], wp[2], R * 0.7);
+    battle.world.blastObstacles(wp[0], wp[2], R * 0.7, wp[1]);
     if (bp.splash < 1.2) return;
     for (const v of battle.vehicles) {
         if (v.dead) continue;

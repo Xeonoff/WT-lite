@@ -30,7 +30,7 @@ const freshStats = () => ({ kills: 0, assists: 0, hits: 0, pens: 0, crits: 0, ca
 export class Battle {
     /**
      * Одиночная игра: { mode, mapId, nation, lineup:[ids], seed, weather, difficulty }
-     * Сетевой бой (сервер): { mode, mapId, seed, weather, nations:[n0, n1], pilots:[{id, name, team, lineup}], teamSize }
+     * Сетевой бой (сервер): { mode, mapId, seed, weather, pilots:[{id, name, team, nation, lineup}], teamSize }
      * Реплика на клиенте: { replica: true, ... } — только мир, без ботов и режима (см. js/net/NetBattle.js)
      */
     constructor(opts) {
@@ -49,17 +49,14 @@ export class Battle {
         this.vehicles = [];
         this.shots = [];
         this.strikes = [];
-        // нации команд: в одиночной игре — нация игрока против второй
-        this.teamNation = opts.nations || [opts.nation, opts.mode === "boss" ? "germany" : opts.nation === "ussr" ? "germany" : "ussr"];
-        this.nation = this.teamNation[0];
-        this.enemyNation = this.teamNation[1];
         // «пилоты» — живые игроки; у одиночной игры один локальный пилот
         this.pilots = [];
         this.local = null;
         if (opts.pilots) {
             for (const p of opts.pilots) this.addPilot(p);
             this.local = this.pilots.find((p) => p.local) || null;
-        } else if (opts.lineup) this.local = this.addPilot({ id: "local", name: "Вы", team: 0, lineup: opts.lineup, equipment: opts.equipment, local: true });
+        } else if (opts.lineup) this.local = this.addPilot({ id: "local", name: "Вы", team: 0, nation: opts.nation, lineup: opts.lineup, equipment: opts.equipment, local: true });
+        this.nation = this.local?.nation || opts.nation;
         this.playerTeam = this.local ? this.local.team : opts.viewTeam || 0;
         this.ended = false;
         this.result = null;
@@ -81,7 +78,7 @@ export class Battle {
         for (const id of o.lineup) equipment[id] = readLoadout(getVehicle(id), o.equipment?.[id], used);
         const p = {
             equipment,
-            id: o.id, name: o.name, team: o.team, nation: o.nation || this.teamNation[o.team], local: !!o.local,
+            id: o.id, name: o.name, team: o.team, nation: o.nation || getVehicle(o.lineup[0])?.nation, local: !!o.local,
             lineup: o.lineup.map((id) => ({ id, used: false, deaths: 0 })),
             sp: 0, spawns: 0, deathAt: -1, stats: freshStats(), vstats: {}, vehicle: null, left: false,
         };
@@ -357,7 +354,7 @@ export class Battle {
         v.artyT = this.time + this.artyCooldown(v);
         cardEvent(v,"arty",1,this.time);
         const sid = this.modeCtl && this.modeCtl.artyShell ? this.modeCtl.artyShell(v) : null;
-        const def = SHELLS[sid || (v.def.nation === "ussr" ? "arty122" : "arty105")];
+        const def = SHELLS[sid || { ussr: "arty122", germany: "arty105", usa: "arty105us" }[v.def.nation]];
         const s = { x, z, team: v.team, by: v, def, t: 0, n: 0, total: A.SHELLS, r: A.SPREAD, next: A.DELAY, done: false };
         this.strikes.push(s);
         Events.emit("artyCalled", { strike: s, v });

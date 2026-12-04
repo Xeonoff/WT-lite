@@ -12,6 +12,7 @@ import { enhanceSelect } from "./Dropdown.js";
 import { ARMOR_SCALE } from "../render/ArmorView.js";
 import { defaultServerUrl, normalizeServerUrl } from "../net/NetClient.js";
 import { MODULE_CATEGORIES as KV1_CATEGORIES, CREW_ROLES as KV1_CREW } from "../data/models/KV1Spec.js";
+import { MODULE_CATEGORIES as BT7_CATEGORIES } from "../data/models/BT7Spec.js";
 import { MODULE_CATEGORIES as T34_CATEGORIES } from "../data/models/T34Spec.js";
 import { MODULE_CATEGORIES as TIGER_CATEGORIES } from "../data/models/TigerSpec.js";
 import { MODULE_CATEGORIES as RATTE_CATEGORIES, CREW_ROLES as RATTE_CREW, SPEC_ROWS as RATTE_ROWS } from "../data/models/RatteSpec.js";
@@ -24,9 +25,8 @@ import { CASES } from "../data/Archive.js";
 import { archiveArt } from "./ArchiveArt.js";
 
 /** Легенда режима «Модули» для машин с детальной моделью */
-const DETAILED_LEGEND = { kv1: { cats: KV1_CATEGORIES, crew: KV1_CREW }, ratte: { cats: RATTE_CATEGORIES, crew: RATTE_CREW }, t34_41: { cats: T34_CATEGORIES }, tiger_h1: { cats: TIGER_CATEGORIES } };
+const DETAILED_LEGEND = { bt7: { cats: BT7_CATEGORIES }, kv1: { cats: KV1_CATEGORIES, crew: KV1_CREW }, ratte: { cats: RATTE_CATEGORIES, crew: RATTE_CREW }, t34_41: { cats: T34_CATEGORIES }, tiger_h1: { cats: TIGER_CATEGORIES } };
 
-const TEAM_NATION = ["ussr", "germany"];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const SCREENS = ["menu", "hangarScr", "onlineScr", "spawnScr", "pauseScr", "resultScr", "settingsScr", "refScr", "loading"];
@@ -74,11 +74,11 @@ export class Screens {
         if (id === "onlineScr") { this.olPushLineups(); this.renderOnline(); }
     }
 
-    /** Ангар из онлайн-хаба: соединение и комната сохраняются, нация — своей команды */
+    /** Ангар из онлайн-хаба: соединение и комната сохраняются, первой открываем выбранную ветку */
     openOnlineHangar() {
         this.hangarReturn = "onlineScr";
         const me = this.olMe();
-        if (me) this.hangarNation = TEAM_NATION[me.team];
+        this.hangarNation = me?.nation || Profile.data.nation;
         this.hangarSel = null;
         this.show("hangarScr");
     }
@@ -171,6 +171,7 @@ export class Screens {
                 case "olRefresh": g.net.send({ t: "rooms" }); break;
                 case "olCreate": g.net.send({ t: "create", name: $("olRoomName").value || g.net.name, mode: $("olMode").value, map: $("olMap").value, teamSize: +$("olSize").value }); break;
                 case "olJoin": g.net.send({ t: "join", id: t.dataset.v }); break;
+                case "olNation": Profile.setNation(t.dataset.v); this.olPushLineups(); break;
                 case "olTeam": g.net.send({ t: "team", team: +t.dataset.v }); break;
                 case "olReady": { const me = this.olMe(); g.net.send({ t: "ready", v: !(me && me.ready) }); break; }
                 case "olStart": g.net.send({ t: "start" }); break;
@@ -216,7 +217,7 @@ export class Screens {
             return `<div class="lslot"><img src="${this.game.hangar.thumbnail(id)}" alt=""><b>${v.name}</b><span>${ROLES[v.role].short} · БР ${v.br.toFixed(1)}</span></div>`;
         }).join("") + Array(Math.max(0, LINEUP_MAX - lu.length)).fill(`<div class="lslot empty" data-act="hangar">+</div>`).join("");
         const br = lu.length ? Math.max(...lu.map((id) => getVehicle(id).br)) : 0;
-        $("lineupBR").textContent = "Боевой рейтинг сетапа: " + br.toFixed(1) + " · противник: " + NATIONS[nation === "ussr" ? "germany" : "ussr"].name;
+        $("lineupBR").textContent = "Боевой рейтинг сетапа: " + br.toFixed(1) + (["domination", "duel"].includes(this.sel.mode) ? " · смешанные команды" : "");
         $("mapNote").textContent = this.sel.map === "random" ? "" : MAPS[this.sel.map].desc;
         const vehicleId = Profile.data.lastVehicle[nation] && Profile.isResearched(Profile.data.lastVehicle[nation]) ? Profile.data.lastVehicle[nation] : lu[0];
         this.game.hangar.show(vehicleId);
@@ -409,7 +410,6 @@ export class Screens {
             const first = !this.ol.room || this.ol.room.id !== m.room.id;
             this.ol.room = m.room;
             if (first) this.ol.chat = m.room.chat.slice();
-            this.olSyncLineup();
             refresh();
         });
         net.on("chat", (m) => {
@@ -443,31 +443,22 @@ export class Screens {
         setTimeout(() => d.remove(), 4000);
     }
 
-    olLineups() { return { ussr: Profile.lineup("ussr"), germany: Profile.lineup("germany") }; }
+    olLineups() { return Object.fromEntries(Object.keys(NATIONS).map(id => [id, Profile.lineup(id)])); }
     onlineEquipment() {
         const gear = Profile.equipment();
         const lineup = Object.values(this.olLineups()).flat();
         return Object.fromEntries(lineup.filter(id => gear[id]).map(id => [id, gear[id]]));
     }
 
-    /** Сообщить серверу актуальные сетапы обеих наций (для входа в идущий бой) и сетап в комнате */
+    /** Сообщить серверу актуальные сетапы всех наций (для входа в идущий бой) и сетап в комнате */
     olPushLineups() {
         if (!this.game.net.connected) return;
-        this.game.net.send({ t: "lineups", lineups: this.olLineups(), equipment: this.onlineEquipment() });
-        this.olSyncLineup();
+        this.game.net.send({ t: "lineups", nation: Profile.data.nation, lineups: this.olLineups(), equipment: this.onlineEquipment() });
     }
 
     olMe() {
         const r = this.ol.room;
         return r ? r.members.find((m) => m.id === this.game.net.id) : null;
-    }
-
-    /** В комнате используется сетап из ангара для нации своей команды */
-    olSyncLineup() {
-        const me = this.olMe();
-        if (!me) return;
-        const lu = Profile.lineup(TEAM_NATION[me.team]);
-        if (lu.join() !== me.lineup.join()) this.game.net.send({ t: "lineup", ids: lu });
     }
 
     olConnect() {
@@ -484,7 +475,7 @@ export class Screens {
             Profile.data.netToken = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, "0")).join("");
             Profile.save();
         }
-        this.game.net.connect(normalizeServerUrl(raw), name, { token: Profile.data.netToken, lineups: this.olLineups(), equipment: this.onlineEquipment() })
+        this.game.net.connect(normalizeServerUrl(raw), name, { token: Profile.data.netToken, nation: Profile.data.nation, lineups: this.olLineups(), equipment: this.onlineEquipment() })
             .then(() => { this.renderOnline(); })
             .catch((e) => { $("olErr").textContent = "Не удалось подключиться: " + e.message; this.renderOnline(); })
             .finally(() => { $("olConnectBtn").disabled = false; });
@@ -540,22 +531,25 @@ export class Screens {
         $("olRoomTitle").textContent = r.name;
         const boss = S.mode === "boss";
         $("olRoomInfo").textContent = (r.state === "battle" ? "идёт бой · " : "") + (S.mode === "duel" ? "дуэль 1 на 1" : boss ? `битва с «Ратте» · до ${S.teamSize} игроков` : `превосходство ${S.teamSize} × ${S.teamSize}`) + ` · карта: ${mapName}`;
+        const picker = $("olNationPicker");
+        picker.hidden = r.state !== "lobby";
+        picker.innerHTML = '<span class="lbl">МОЙ СЕТАП</span>' + Object.values(NATIONS).map(n =>
+            `<button class="tab ${me?.nation === n.id ? "on" : ""}" aria-pressed="${me?.nation === n.id}" data-act="olNation" data-v="${n.id}">${n.name}</button>`).join("");
         for (const team of [0, 1]) {
-            const nation = NATIONS[TEAM_NATION[team]];
             const mem = r.members.filter((m) => m.team === team);
             const bots = boss ? 0 : Math.max(0, S.teamSize - mem.length);
             const rows = mem.map((m) => {
                 const veh = m.lineup.map((id) => getVehicle(id)).filter(Boolean);
                 return `<div class="olMem ${m.id === net.id ? "me" : ""}">
-                    <div class="olMemTop"><b>${m.id === r.host ? "★ " : ""}${esc(m.name)}</b>
+                    <div class="olMemTop"><b>${m.id === r.host ? "★ " : ""}${esc(m.name)}</b> <small>${NATIONS[m.nation].name}</small>
                     <span class="${m.ready ? "ok" : ""}">${r.state === "battle" ? (m.inBattle ? "в бою" : "в лобби") : m.ready ? "готов" : "не готов"}</span></div>
                     <div class="olLu">${veh.map((v) => `<img src="${this.game.hangar.thumbnail(v.id)}" alt="" title="${v.name}">`).join("") || "<i>нет сетапа</i>"}
                     ${m.id === net.id && r.state === "lobby" ? `<button class="ghost sm" data-act="olHangar" title="Изменить сетап в ангаре">ИЗМЕНИТЬ</button>` : ""}</div>
                 </div>`;
             }).join("");
-            const canMove = me && me.team !== team && r.state === "lobby" && (boss || mem.length < S.teamSize);
+            const canMove = me && me.team !== team && r.state === "lobby" && !boss && mem.length < S.teamSize;
             $("olTeam" + team).className = "olTeam " + (me && me.team === team ? "mine" : "");
-            $("olTeam" + team).innerHTML = `<div class="olTeamHead"><b>${nation.name}</b><span>${boss ? `сетап этой нации · ${mem.length} игр.` : `${mem.length} игр. · ${bots} бот.`}</span>
+            $("olTeam" + team).innerHTML = `<div class="olTeamHead"><b>${boss ? (team === 0 ? "Защитники штаба" : "Колонна «Ратте»") : `Команда ${team + 1}`}</b><span>${boss ? (team === 0 ? `${mem.length} игр.` : "ИИ") : `${mem.length} игр. · ${bots} бот.`}</span>
                 ${canMove ? `<button class="ghost sm" data-act="olTeam" data-v="${team}">ПЕРЕЙТИ</button>` : ""}</div>${rows}`;
         }
         const hs = $("olHostSet");

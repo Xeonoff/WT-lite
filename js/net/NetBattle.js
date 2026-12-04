@@ -75,9 +75,6 @@ export class NetBattle extends Battle {
         super({ replica: true, ...start.b, pilots: [{ id: me.pid, name: me.name, team: me.team, nation: me.nation, lineup: me.lineup, local: true }] });
         this.net = net;
         this.online = true;
-        // нация пилота (в битве с боссом у игроков одной команды могут быть разные нации)
-        this.nation = me.nation || this.teamNation[me.team];
-        this.enemyNation = this.teamNation[1 - me.team];
         this.modeCtl = new NetMode(this);
         this.byId = new Map();
         this.offset = null;
@@ -312,6 +309,7 @@ export class NetBattle extends Battle {
         else if (e.ty === "fence") this.world.breakFence(o);
         else if (e.ty === "hay") this.world.breakHay(o);
         else if (e.ty === "hedge") this.world.breakHedge(o);
+        else if (e.ty === "fracture") this.world.applyBuildingBreak(o,e.ids,e.dir || [0,0,0],e.power || 0);
         else if (e.ty === "building") this.world.crushBuilding(o);
     }
 

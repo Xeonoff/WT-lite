@@ -312,6 +312,16 @@ export class Overlay {
                 }
             }
             g.beginPath(); g.moveTo(cx, cy + 42); g.lineTo(cx, cy + R * 0.62); g.stroke();
+        } else if (p.def.nation === "usa") {
+            g.beginPath();
+            g.moveTo(cx - R * 0.9, cy); g.lineTo(cx + R * 0.9, cy);
+            g.moveTo(cx, cy - R * 0.28); g.lineTo(cx, cy + R * 0.65);
+            for (let i = 1; i <= 5; i++) {
+                const y = cy + i * R * 0.1;
+                const width = i % 2 ? 5 : 9;
+                g.moveTo(cx - width, y); g.lineTo(cx + width, y);
+            }
+            g.stroke();
         } else {
             // немецкий TZF: три ряда треугольников и горизонталь
             const tri = (x, y, s) => { g.beginPath(); g.moveTo(x - s * 0.45, y + s); g.lineTo(x, y); g.lineTo(x + s * 0.45, y + s); g.closePath(); g.fill(); };

@@ -1,7 +1,7 @@
 import { Config } from "../../core/Config.js";
 import { Events } from "../../core/Events.js";
 import { rnd, pick } from "../../core/Utils.js";
-import { vehiclesOf } from "../../data/VehicleBuild.js";
+import { ALL_VEHICLES } from "../../data/VehicleBuild.js";
 
 export class WavesMode {
     constructor(b) {
@@ -28,7 +28,7 @@ export class WavesMode {
         this.state = "fight";
         const count = Math.min(2 + n, 10);
         const brTop = Math.min(6.7, 1.6 + (n - 1) * 0.5);
-        const pool = vehiclesOf(b.enemyNation).filter((v) => v.br <= brTop + 0.35);
+        const pool = ALL_VEHICLES.filter((v) => v.br <= brTop + 0.35);
         const strong = pool.filter((v) => v.br >= brTop - 1.6);
         const use = strong.length ? strong : pool;
         const skill = Math.min(0.85, 0.36 + n * 0.035);

@@ -18,11 +18,13 @@
  *  layout: rear — МТО в корме (советская схема); front — трансмиссия в носу (немецкая);
  *          openRear — двигатель спереди, боевое отделение в корме
  */
+import { H as BT7_HULL, TRACK as BT7_TRACK, GUN_MOUNT as K20 } from "./models/BT7Spec.js";
 import { H as T34_HULL, TRACK as T34_TRACK, GUN_MOUNT as F34 } from "./models/T34Spec.js";
 import { H as TIGER_HULL, TRACK as TIGER_TRACK, GUN_MOUNT as KWK36 } from "./models/TigerSpec.js";
 
 export const NATIONS = {
     ussr: { id: "ussr", name: "СССР", adj: "советская", flag: "★", color: "#c8402f" },
+    usa: { id: "usa", name: "США", adj: "американская", flag: "☆", color: "#79855a" },
     germany: { id: "germany", name: "Германия", adj: "немецкая", flag: "✠", color: "#7f8a96" },
 };
 
@@ -36,18 +38,158 @@ export const ROLES = {
 export const ROLE_ORDER = ["light", "medium", "heavy", "td"];
 
 export const VEHICLES = {
+    // ─────────────────────────── США ───────────────────────────
+    m3_stuart: {
+        name: "M3 Stuart", nation: "usa", rank: 1, br: 1.7, role: "light",
+        desc: "Компактный разведчик с быстрым разгоном и короткой перезарядкой.",
+        dims: { L: 4.5, W: 2.25, H: 1.27, tw: 0.31, th: 0.78 },
+        hullForm: { sponson: 0.35 },
+        armor: {
+            hull: { front: [36, 20], lower: [36, 30], side: [25, 0], rear: [25, 15], roof: [12] },
+            turret: { front: [38, 15], side: [25, 18], rear: [25, 12], roof: [12] },
+        },
+        turret: { x: 0.03, hl: 0.79, hw: 0.72, h: 0.65, shape: "hex" },
+        gun: { name: "37 mm M6", cal: 37, len: 1.85, reload: 3.2, elev: [-10, 20], aim: 1.5, disp: 0 },
+        shells: [["m74", 78], ["m63", 22]],
+        mob: { speed: 56, reverse: 9, pw: 18, hull: 50, turret: 40, mass: 13 },
+        engine: { type: "petrol", cyl: 7, idle: 650, max: 2600, gears: 5 },
+        crew: ["driver", "radio", "gunner", "loader"],
+        titles: { gunner: "Командир-наводчик" },
+        layout: "front", paint: "olive", details: { exhaust: 2, cupola: true },
+    },
+    m5a1: {
+        name: "M5A1 Stuart", nation: "usa", rank: 1, br: 2.7, role: "light",
+        desc: "Лёгкий танк с наклонным носом и удлинённой башней. Удобен для смены фланга.",
+        dims: { L: 4.85, W: 2.32, H: 1.34, tw: 0.31, th: 0.82 },
+        hullForm: { sponson: 0.35 },
+        armor: {
+            hull: { front: [51, 42], lower: [51, 30], side: [29, 0], rear: [25, 15], roof: [13] },
+            turret: { front: [44, 15], side: [32, 18], rear: [32, 12], roof: [13] },
+        },
+        turret: { x: 0.02, hl: 0.95, hw: 0.76, h: 0.66, shape: "hex" },
+        gun: { name: "37 mm M6", cal: 37, len: 1.85, reload: 3.2, elev: [-10, 20], aim: 1.5, disp: 0 },
+        shells: [["m74", 105], ["m63", 30]],
+        mob: { speed: 58, reverse: 15, pw: 17, hull: 54, turret: 45, mass: 15 },
+        engine: { type: "petrol", cyl: 8, idle: 650, max: 2600, gears: 5 },
+        crew: ["driver", "radio", "gunner", "loader"],
+        titles: { gunner: "Командир-наводчик" },
+        layout: "front", paint: "olive", details: { exhaust: 2, cupola: true },
+    },
+    m4a1: {
+        name: "M4A1 Sherman", nation: "usa", rank: 1, br: 3.7, role: "medium",
+        desc: "Универсальный средний танк с литой башней. Хорошее склонение орудия помогает на гребнях.",
+        dims: { L: 5.85, W: 2.64, H: 1.55, tw: 0.42, th: 0.89 },
+        hullForm: { sponson: 0.8 },
+        armor: {
+            hull: { front: [51, 49], lower: [51, 30], side: [38, 0], rear: [38, 15], roof: [16] },
+            turret: { front: [76, 15], side: [50, 18], rear: [50, 12], roof: [25] },
+        },
+        turret: { x: 0.22, hl: 1.1, hw: 0.96, h: 0.79, shape: "cast" },
+        gun: { name: "75 mm M3", cal: 75, len: 3.05, reload: 5.8, elev: [-10, 25], aim: 1.5, disp: 0 },
+        shells: [["m61", 65], ["m48", 25]],
+        mob: { speed: 39, reverse: 6, pw: 14, hull: 34, turret: 33, mass: 30 },
+        engine: { type: "petrol", cyl: 9, idle: 650, max: 2600, gears: 5 },
+        crew: ["driver", "radio", "gunner", "loader", "commander"],
+        layout: "front", paint: "olive", details: { exhaust: 2, cupola: true },
+    },
+    m10_gmc: {
+        name: "M10 GMC", nation: "usa", rank: 1, br: 3.7, role: "td",
+        desc: "Открытая пятигранная башня поворачивается медленно. Позицию для выстрела стоит выбрать заранее.",
+        dims: { L: 5.98, W: 3.05, H: 1.32, tw: 0.43, th: 0.87 },
+        hullForm: { sponson: 0.8 },
+        armor: {
+            hull: { front: [38, 50], lower: [38, 30], side: [25, 0], rear: [19, 15], roof: [12] },
+            turret: { front: [57, 15], side: [25, 18], rear: [25, 12], roof: [0] },
+        },
+        turret: { x: 0.17, hl: 1.25, hw: 1.02, h: 0.76, shape: "hex", open: true },
+        gun: { name: "3-inch M7", cal: 76, len: 4.1, reload: 6.6, elev: [-10, 30], aim: 1.5, disp: 0 },
+        shells: [["m62", 38], ["m42a1", 16]],
+        mob: { speed: 49, reverse: 8, pw: 13, hull: 35, turret: 5, mass: 30 },
+        engine: { type: "diesel", cyl: 6, idle: 650, max: 2600, gears: 5 },
+        crew: ["driver", "radio", "gunner", "loader", "commander"],
+        layout: "front", paint: "olive", details: { exhaust: 2, bustle: true },
+    },
+    m18: {
+        name: "M18 Hellcat", nation: "usa", rank: 2, br: 5.3, role: "td",
+        desc: "Быстрая ПТ-САУ с открытой башней. Высокая скорость заднего хода помогает уйти с позиции.",
+        dims: { L: 5.28, W: 2.87, H: 1.22, tw: 0.39, th: 0.84 },
+        hullForm: { sponson: 0.8 },
+        armor: {
+            hull: { front: [13, 40], lower: [13, 30], side: [13, 0], rear: [13, 15], roof: [8] },
+            turret: { front: [25, 15], side: [13, 18], rear: [13, 12], roof: [0] },
+        },
+        turret: { x: 0.06, hl: 1.15, hw: 1.01, h: 0.72, shape: "hex", open: true },
+        gun: { name: "76 mm M1", cal: 76, len: 4.0, reload: 6.1, elev: [-10, 20], aim: 1.5, disp: 0 },
+        shells: [["m62", 32], ["m42a1", 13]],
+        mob: { speed: 72, reverse: 24, pw: 22, hull: 53, turret: 27, mass: 18 },
+        engine: { type: "petrol", cyl: 9, idle: 650, max: 2600, gears: 5 },
+        crew: ["driver", "radio", "gunner", "loader", "commander"],
+        layout: "front", paint: "olive", details: { exhaust: 2, bustle: true },
+    },
+    m4a3e2: {
+        name: "M4A3E2 Jumbo", nation: "usa", rank: 2, br: 5.0, role: "heavy",
+        desc: "Тяжёлый штурмовой Sherman. Усиленная защита и короткая пушка задают темп ближнего боя.",
+        dims: { L: 6.0, W: 2.98, H: 1.56, tw: 0.49, th: 0.92 },
+        hullForm: { sponson: 0.8 },
+        armor: {
+            hull: { front: [101, 45], lower: [101, 30], side: [76, 0], rear: [38, 15], roof: [19] },
+            turret: { front: [150, 15], side: [140, 18], rear: [140, 12], roof: [25] },
+        },
+        turret: { x: 0.2, hl: 1.19, hw: 1.03, h: 0.82, shape: "cast" },
+        gun: { name: "75 mm M3", cal: 75, len: 3.05, reload: 5.8, elev: [-10, 25], aim: 1.5, disp: 0 },
+        shells: [["m61", 72], ["m48", 26]],
+        mob: { speed: 34, reverse: 6, pw: 12, hull: 26, turret: 25, mass: 38 },
+        engine: { type: "petrol", cyl: 8, idle: 650, max: 2600, gears: 5 },
+        crew: ["driver", "radio", "gunner", "loader", "commander"],
+        layout: "front", paint: "olive", details: { exhaust: 2, cupola: true },
+    },
+    m36: {
+        name: "M36 GMC", nation: "usa", rank: 3, br: 5.7, role: "td",
+        desc: "Открытая башня с длинным 90-мм орудием. Поддерживает союзников со второй линии.",
+        dims: { L: 6.0, W: 3.05, H: 1.36, tw: 0.43, th: 0.89 },
+        hullForm: { sponson: 0.8 },
+        armor: {
+            hull: { front: [38, 50], lower: [38, 30], side: [25, 0], rear: [19, 15], roof: [13] },
+            turret: { front: [76, 15], side: [32, 18], rear: [40, 12], roof: [0] },
+        },
+        turret: { x: 0.16, hl: 1.37, hw: 1.07, h: 0.81, shape: "cast", open: true },
+        gun: { name: "90 mm M3", cal: 90, len: 4.45, reload: 8.2, elev: [-10, 20], aim: 1.5, disp: 0 },
+        shells: [["m82", 32], ["m71", 15]],
+        mob: { speed: 45, reverse: 8, pw: 15, hull: 35, turret: 23, mass: 29 },
+        engine: { type: "petrol", cyl: 8, idle: 650, max: 2600, gears: 5 },
+        crew: ["driver", "radio", "gunner", "loader", "commander"],
+        layout: "front", paint: "olive", details: { exhaust: 2, bustle: true },
+    },
+    m26: {
+        name: "M26 Pershing", nation: "usa", rank: 3, br: 6.3, role: "medium",
+        desc: "Машина верхнего ранга с широкой литой башней. Мощное орудие сочетается с умеренной подвижностью.",
+        dims: { L: 6.35, W: 3.49, H: 1.52, tw: 0.59, th: 0.96 },
+        hullForm: { sponson: 0.35 },
+        armor: {
+            hull: { front: [100, 43], lower: [100, 30], side: [76, 0], rear: [51, 15], roof: [22] },
+            turret: { front: [102, 15], side: [76, 18], rear: [76, 12], roof: [25] },
+        },
+        turret: { x: 0.09, hl: 1.43, hw: 1.19, h: 0.88, shape: "cast" },
+        gun: { name: "90 mm M3", cal: 90, len: 4.45, reload: 8.2, elev: [-10, 20], aim: 1.5, disp: 0 },
+        shells: [["m82", 48], ["m71", 22]],
+        mob: { speed: 40, reverse: 13, pw: 12, hull: 30, turret: 24, mass: 42 },
+        engine: { type: "petrol", cyl: 8, idle: 650, max: 2600, gears: 5 },
+        crew: ["driver", "radio", "gunner", "loader", "commander"],
+        layout: "rear", paint: "olive", details: { exhaust: 2, cupola: true },
+    },
     // ─────────────────────────── СССР ───────────────────────────
     bt7: {
+        model: "bt7",
         name: "БТ-7", nation: "ussr", rank: 1, br: 1.7, role: "light",
         desc: "Колёсно-гусеничный быстроходный танк. Броня держит только пули и осколки, зато скорость позволяет заходить в борт и корму. Лучшее оружие — внезапность.",
-        dims: { L: 5.4, W: 2.3, H: 1.2, tw: 0.36, th: 0.75 },
+        dims: { L: 5.56, W: 2.3, H: BT7_HULL.roof, tw: BT7_TRACK.width, th: 1.14, cg: 0.984 },
         hullForm: { nose: [["front", 0.38], ["glacis", 0.08], ["nose", 0.27], ["lower", 0.27]] },
         armor: {
             hull: { front: [20, 30], glacis: [10, 78], nose: [20, 40], lower: [20, 55], side: [15, 0], rear: [13, 25], roof: [10] },
             turret: { front: [15, 15], side: [15, 15], rear: [15, 15], roof: [10] },
         },
-        turret: { x: 0.65, hl: 0.86, hw: 0.8, h: 0.62, shape: "round" },
-        gun: { name: "20-К", cal: 45, len: 2.15, reload: 3.6, disp: 2.4, aim: 1.2, elev: [-6, 25] },
+        turret: { x: BT7_HULL.turretZ, hl: 1.03, hw: 0.695, h: 0.68, shape: "round" },
+        gun: { name: "20-К", cal: 45, pivot: [K20.forward, K20.up, 0], len: K20.muzzle, reload: 3.6, disp: 2.4, aim: 1.2, elev: [-6, 25] },
         shells: [["br240", 120], ["o240", 30], ["br240p", 12]],
         mob: { speed: 62, reverse: 12, pw: 34, hull: 52, turret: 44, mass: 14 },
         engine: { type: "petrol", cyl: 12, idle: 700, max: 2200, gears: 4 },

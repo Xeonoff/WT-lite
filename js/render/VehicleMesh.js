@@ -4,12 +4,14 @@ import { camoTexture, trackTexture, runningGearTexture, roadWheelTexture } from 
 import { turretSlopeRing, hullHalfWidth, skirtSpan } from "../data/VehicleBuild.js";
 import { createKV1, layoutTrack as layoutKV1Track, mergeGeometries as mergeModel } from "./models/KV1Model.js";
 import { createRatte, bindRatteRunningGear } from "./models/RatteModel.js";
+import { createBT7, layoutTrack as layoutBT7Track } from "./models/BT7Model.js";
 import { createT34, layoutTrack as layoutT34Track } from "./models/T34Model.js";
 import { createTiger, layoutTrack as layoutTigerTrack } from "./models/TigerModel.js";
 import { wheelTravel, beltTravel, roadWheelRadius, BELT_SUBDIVISIONS } from "../sim/Suspension.js";
 
 /** Детальные модели (иначе машина строится процедурно по описанию) */
 const DETAILED = {
+    bt7: { create: createBT7, layoutTrack: layoutBT7Track },
     kv1: { create: createKV1, layoutTrack: layoutKV1Track },
     ratte: { create: createRatte, bindRunningGear: bindRatteRunningGear },
     t34_41: { create: createT34, layoutTrack: layoutT34Track },
@@ -573,6 +575,7 @@ function wrapDetailed(def, model, camo, kv) {
     model.traverse((o) => { if (o.name.startsWith("wheel:")) wheels.push(o); });
     for (const w of wheels) w.userData.restY = w.position.y;
     const arms = [];
+    const armUp = new THREE.Vector3(0, 1, 0), armDirection = new THREE.Vector3();
     model.traverse(mesh => {
         const mount = mesh.userData.suspensionArm;
         if (mount) arms.push({ mesh, wheel: model.getObjectByName(mount.wheel), mount });
@@ -614,8 +617,9 @@ function wrapDetailed(def, model, camo, kv) {
             for (const { mesh, wheel, mount } of arms) {
                 const dy = wheel.position.y - mount.pivotY, dz = wheel.position.z - mount.pivotZ;
                 mesh.position.y = mount.pivotY + dy / 2;
-                mesh.rotation.x = Math.atan2(dz, dy);
-                mesh.scale.y = Math.hypot(dy, dz) / mount.length;
+                armDirection.set(mount.dx ?? 0, dy, dz);
+                mesh.scale.y = armDirection.length() / mount.length;
+                mesh.quaternion.setFromUnitVectors(armUp, armDirection.normalize());
             }
         },
     };

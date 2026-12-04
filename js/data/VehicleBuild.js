@@ -15,6 +15,8 @@ export const BELLY = 0.04;
 
 /** Подвеска: тип и число опорных катков на борт */
 const SUSP = {
+    m3_stuart: ["small", 4], m5a1: ["small", 4], m4a1: ["small", 6], m10_gmc: ["small", 6],
+    m18: ["small", 5], m4a3e2: ["small", 6], m36: ["small", 6], m26: ["small", 6],
     bt7: ["christie", 4], t34_41: ["christie", 5], t34_85: ["christie", 5], su100: ["christie", 5], t44: ["christie", 5],
     kv1: ["kv", 6], is1: ["kv", 6], is2: ["kv", 6], isu152: ["kv", 6],
     su76m: ["small", 6], pz2f: ["small", 5], pz3j: ["small", 6], stug3f: ["small", 6], pz4f2: ["small", 8], nashorn: ["small", 8],

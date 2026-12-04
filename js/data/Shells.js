@@ -48,6 +48,16 @@ export function ricoChance(T, theta) {
  * vel — реальная начальная скорость, м/с. filler — масса ВВ в тротиловом эквиваленте, г.
  */
 export const SHELLS = {
+    // Американская ветка — игровые параметры боеприпасов
+    m74: { name: "M74", type: "AP", cal: 37, pen: [62, 38], vel: 860 },
+    m63: { name: "M63", type: "HE", cal: 37, pen: [4, 4], vel: 780, filler: 38 },
+    m61: { name: "M61", type: "APHE", cal: 75, pen: [94, 71], vel: 630, filler: 60 },
+    m48: { name: "M48", type: "HE", cal: 75, pen: [10, 10], vel: 465, filler: 620 },
+    m62: { name: "M62", type: "APHE", cal: 76, pen: [143, 105], vel: 790, filler: 60 },
+    m42a1: { name: "M42A1", type: "HE", cal: 76, pen: [11, 11], vel: 800, filler: 390 },
+    m82: { name: "M82", type: "APHE", cal: 90, pen: [175, 139], vel: 815, filler: 120 },
+    m71: { name: "M71", type: "HE", cal: 90, pen: [15, 15], vel: 820, filler: 900 },
+
     // 20 мм KwK 30
     pzgr20: { name: "PzGr", type: "AP", cal: 20, pen: [36, 18], vel: 780 },
     pzgr40_20: { name: "PzGr 40", type: "APCR", cal: 20, pen: [52, 12], vel: 1050 },
@@ -107,6 +117,7 @@ export const SHELLS = {
 
     // гаубичная артиллерия поддержки
     arty122: { name: "М-30 · ОФ-462", type: "HE", cal: 122, pen: [24, 24], vel: 515, filler: 3000 },
+    arty105us: { name: "105-мм поддержка США", type: "HE", cal: 105, pen: [20, 20], vel: 470, filler: 2200 },
     arty105: { name: "leFH 18 · Sprgr", type: "HE", cal: 105, pen: [20, 20], vel: 470, filler: 2200 },
     // 203 мм Б-4: в битве с боссом по разведданным — пробивает тонкие крыши «Ратте»
     arty203: { name: "Б-4 · Г-620", type: "HE", cal: 203, pen: [82, 82], vel: 607, filler: 25000 },

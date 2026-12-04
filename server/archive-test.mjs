@@ -39,10 +39,14 @@ test("Loot eligibility, rarity intervals and all documented specializations", ()
 });
 
 test("Old profile, idempotent receipt and opening, exclusive assignments and persistence", async () => {
-    const db = new Map([["wtl_profile_v2",JSON.stringify({bestWave:8})]]);
+    const db = new Map([["wtl_profile_v2",JSON.stringify({bestWave:8,lineup:{ussr:["kv1"],germany:["pz4f2"]},rp:{ussr:320,germany:50}})]]);
     globalThis.localStorage = { getItem:k=>db.get(k), setItem:(k,v)=>db.set(k,v) };
     const {Profile:p} = await import("../js/core/Profile.js?archive-migration");
     assert.equal(p.data.bestWave,8);
+    assert.deepEqual(p.lineup("ussr"),["kv1"]);
+    assert.deepEqual(p.lineup("germany"),["pz4f2"]);
+    assert.deepEqual(p.lineup("usa"),["m3_stuart","m5a1","m4a1","m10_gmc"]);
+    assert.deepEqual(p.data.rp,{ussr:320,germany:50,usa:0});
     assert.deepEqual(p.data.archive,[]);
     for (const source of ["one","two"]) {
         assert.ok(p.receiveCase("plan",source));
@@ -84,7 +88,7 @@ test("Each case costs 10,000 from the selected nation and saves sealed with the 
     p.addRP("germany",1);
     assert.ok(p.buyCase("plan","germany"));
     const {Profile:loaded} = await import("../js/core/Profile.js?case-shop-reload");
-    assert.deepEqual(loaded.data.rp,{ussr:0,germany:0});
+    assert.deepEqual(loaded.data.rp,{ussr:0,germany:0,usa:0});
     assert.deepEqual(loaded.data.archive.map(i=>[i.id,i.kind,i.tier]),[[1,"dossier",null],[2,"plan",null]]);
     assert.ok(loaded.openCase(1));
     assert.equal(loaded.openCase(1),null);

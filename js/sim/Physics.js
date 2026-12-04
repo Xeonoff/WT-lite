@@ -101,6 +101,10 @@ function impact(a, b, obstacle, nx, nz, battle) {
             a.impactSeq = (a.impactSeq || 0) + 1;
             if (b) b.impactSeq = (b.impactSeq || 0) + 1;
         }
+        const house = obstacle?.building || (obstacle?.roofPlanes ? obstacle : null);
+        if (house && closing > 1) {
+            battle.world.damageBuilding(house, [x,house.y+a.def.dims.H*.55,z], [-nx,0,-nz], "collision", impulse*.28);
+        }
         collisionDamage(battle, a, b, x, z, impulse);
         if (b) collisionDamage(battle, b, a, x, z, impulse);
     }

@@ -33,7 +33,7 @@ export function camoTexture(paint, biome) {
     const S = 256;
     const c = mkCanvas(S, S), g = c.getContext("2d");
     const r = seeded(paint.length * 977 + biome.length * 31);
-    const base = { "4bo": "#4f5b33", grey: "#4d5357", yellow: "#a99662" }[paint] || "#55603a";
+    const base = { "4bo": "#4f5b33", olive: "#696944", grey: "#4d5357", yellow: "#a99662" }[paint] || "#55603a";
     g.fillStyle = base;
     g.fillRect(0, 0, S, S);
     // шум

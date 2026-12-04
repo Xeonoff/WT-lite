@@ -481,7 +481,8 @@ export function createTiger(options = {}) {
     const thin = (pts, interior) => plateGeometry(pts, 0.006, interior).geometry;
     detail(hull, new THREE.Mesh(thin([V(s * hU, sp + 0.02, H.driverBaseZ), V(s * 1.85, sp + 0.02, H.driverBaseZ), V(s * 1.85, sp + 0.02, zRear(sp)), V(s * hU, sp + 0.02, zRear(sp))], V(s * 1.7, 1.0, 0))),
       'Боковая надгусеничная полка', mats.paint, 'ghost');
-    detail(hull, new THREE.Mesh(thin([V(s * 0.98, sp + 0.02, H.driverBaseZ), V(s * 1.85, sp + 0.02, H.driverBaseZ), V(s * 1.85, 1.08, 3.02), V(s * 0.98, 1.08, 3.02)], V(s * 1.4, 0.8, 2.5))),
+    const flapTipY = sp + 0.02 - (3.02 - H.driverBaseZ) * Math.tan(2.5 * Math.PI / 180);
+    detail(hull, new THREE.Mesh(thin([V(s * 0.98, sp + 0.02, H.driverBaseZ), V(s * 1.85, sp + 0.02, H.driverBaseZ), V(s * 1.85, flapTipY, 3.02), V(s * 0.98, flapTipY, 3.02)], V(s * 1.4, 0.8, 2.5))),
       'Переднее крыло', mats.paint, 'ghost');
     detail(hull, new THREE.Mesh(thin([V(s * 0.98, sp + 0.02, zRear(sp)), V(s * 1.85, sp + 0.02, zRear(sp)), V(s * 1.85, 1.0, -3.2), V(s * 0.98, 1.0, -3.2)], V(s * 1.4, 0.8, -2.6))),
       'Заднее крыло', mats.paint, 'ghost');

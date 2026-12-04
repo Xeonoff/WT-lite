@@ -88,9 +88,10 @@ export const H = {
 };
 export const TRACK = { x: 1.31, width: 0.70, pitch: 0.16, top: 1.20 };
 export const ROAD = { r: 0.30, y: 0.346, z: [-2.18, -1.344, -0.508, 0.328, 1.164, 2.0] };
-export const IDLER = { z: 2.80, y: 0.62, r: 0.32 };
-export const SPROCKET = { z: -2.95, y: 0.72, r: 0.31 };
 export const RETURN = { r: 0.13, y: 1.03, z: [-1.88, -0.23, 1.45] };
+const upperRun = RETURN.y + RETURN.r;
+export const IDLER = { z: 2.80, y: upperRun - 0.32, r: 0.32 };
+export const SPROCKET = { z: -2.95, y: upperRun - 0.31, r: 0.31 };
 export const GUN_PIVOT = [0, 0.45, 0.62];          // в системе башни
 export const MUZZLE_Z = 2.44;                       // дульный срез от оси цапф
 
