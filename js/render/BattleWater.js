@@ -18,10 +18,10 @@ export class BattleWater {
                 new THREE.Vector3(x-width/2, level-1.3, z-length/2),
                 new THREE.Vector3(x+width/2, level+4, z+length/2));
             scene.add(water.mesh);
-            this.basins.push({ water, bounds, bodies: new Set() });
+            this.basins.push({ water, bounds, level, bodies: new Set() });
         };
         for (const p of world.ponds) {
-            add(p.x, p.z, 2*p.rx+4, 2*p.rz+4, p.level, 0.45, (x,z) =>
+            add(p.x, p.z, 2*p.rx+4, 2*p.rz+4, p.level, 0.6, (x,z) =>
                 Math.min(p.level-world.h(x,z), (1-pondDistance(p,x,z))*p.rz));
         }
         const river = world.river;
@@ -67,6 +67,23 @@ export class BattleWater {
             basin.bodies = present;
             water.update(elapsed);
         }
+    }
+
+    surfaceHeight(x, z, level) {
+        for (const basin of this.basins) {
+            if (basin.level !== level || !basin.water.mesh.visible) continue;
+            const { bounds, water } = basin;
+            if (x < bounds.min.x || x > bounds.max.x || z < bounds.min.z || z > bounds.max.z) continue;
+            const surface = water.sample(x,z);
+            if (surface) return surface.height;
+        }
+        return level;
+    }
+
+    nearSurface(x, z, reach) {
+        return this.basins.some(({bounds}) =>
+            x >= bounds.min.x-reach && x <= bounds.max.x+reach &&
+            z >= bounds.min.z-reach && z <= bounds.max.z+reach);
     }
 
     splash(x,z,radius,strength) {

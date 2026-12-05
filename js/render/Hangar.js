@@ -204,7 +204,7 @@ export class Hangar {
         const def = getVehicle(defId);
         const vm = buildVehicleMesh(def, "summer");
         vm.root.rotation.y = 0.55;
-        vm.turret.rotation.y = -0.25;
+        if (!def.turret.casemate) vm.turret.rotation.y = -0.25;
         const prevStand = this.vm ? this.vm.root : null;
         if (prevStand) prevStand.visible = false;
         for (const e of this.env) e.visible = false;

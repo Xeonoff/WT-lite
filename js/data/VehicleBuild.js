@@ -2,11 +2,12 @@ import { VEHICLES, BOSSES, CREW_SEATS, MODULE_NAMES } from "./Vehicles.js";
 import { SHELLS, registerTrophy } from "./Shells.js";
 import { Config } from "../core/Config.js";
 import { KV1_SPEC } from "./models/KV1Spec.js";
+import { SU76_SPEC } from "./models/SU76Spec.js";
 import { RATTE_SPEC, GUN_X, GUN2_PIVOT, MUZZLE2_Z } from "./models/RatteSpec.js";
 import { applyModel, patchPart } from "./models/ModelBuild.js";
 
 /** Машины с детальной моделью: броня, модули и экипаж берутся из неё */
-const MODELS = { kv1: KV1_SPEC, ratte: RATTE_SPEC };
+const MODELS = { kv1: KV1_SPEC, ratte: RATTE_SPEC, su76m: SU76_SPEC };
 import { DEG } from "../core/Utils.js";
 
 export const CLEARANCE = 0.3;

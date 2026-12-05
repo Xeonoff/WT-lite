@@ -53,7 +53,7 @@ export const BIOME_WEATHER = {
 export const MAPS = {
     prokhorovka: {
         name: "Поля Прохоровки", biome: "summer", gen: "village", size: 520, relief: { amp: 6, scale: 190 },
-        desc: "Открытые поля, лесополосы и деревня в центре. Дальние дуэли на флангах и ближний бой в селе.",
+        desc: "Открытые поля, лесополосы и деревня в центре. Через реку можно пройти по мосту или пересечь её вброд.",
     },
     winter_town: {
         name: "Зимний городок", biome: "winter", gen: "town", size: 480, relief: { amp: 4.5, scale: 150 },

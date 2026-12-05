@@ -44,8 +44,8 @@ export class World {
         this.wrecks = [];
         this.hedges = [];
         this.river = null;
-        this.water = [];
         this.bridges = [];
+        this.fordApproaches = [];
 
         this.genLayout();
         const gen = this.map.gen;
@@ -155,6 +155,7 @@ export class World {
         if (this.river) {
             const n = this.riverNearest(x, z);
             if (n && n.d < this.river.w / 2 + r + (kind === "bush" ? 0.5 : 3)) return false;
+            if (this.fordApproaches.some(ford => ptInObb(x,z,ford,r+2))) return false;
         }
         for (const b of this.buildings) if (ptInObb(x, z, b, r + 3)) return false;
         if (kind !== "bush") for (const hg of this.hedges) if (Math.abs(hg.x - x) < 8 && Math.abs(hg.z - z) < 8 && ptInObb(x, z, hg, r + 1)) return false;
@@ -223,26 +224,31 @@ export class World {
 
     placePonds() {
         const S = this.S, ponds = [];
-        const sites = this.mode === "range" ? [[0.40, 0.81, 15, 11, 0.95]] : {
-            village: [[0.76, 0.71, 20, 13, 1.25]],
-            town: [[0.18, 0.82, 16, 11, 1.05]],
-            bocage: [[0.23, 0.31, 16, 10, 1.15], [0.74, 0.72, 13, 9, 0.9]],
-            desert: [[0.71, 0.28, 20, 12, 1.2]],
+        const sites = this.mode === "range" ? [[0.38, 0.79, 24, 17, 0.95]] : {
+            village: [[0.76, 0.71, 32, 21, 1.25]],
+            town: [[0.18, 0.82, 25, 17, 1.05]],
+            bocage: [[0.23, 0.31, 25, 16, 1.15], [0.74, 0.72, 20, 14, 0.9]],
+            desert: [[0.71, 0.28, 32, 19, 1.2]],
         }[this.map.gen];
-        for (const [fx, fz, rx, rz, depth] of sites) {
-            // Search outwards from the intended site, leaving crossings and objectives dry.
-            const pad = Math.max(rx, rz) + 6;
-            for (let i = 0; i < 600; i++) {
-                const radius = 5 * Math.sqrt(i), angle = i * 2.399963;
-                const x = S * fx + radius * Math.cos(angle), z = S * fz + radius * Math.sin(angle);
-                if (Math.min(x, z, S-x, S-z) < pad || this.nearRoad(x,z,pad)) continue;
-                if (this.river && this.riverNearest(x,z).d < pad + this.river.w / 2 + 8) continue;
-                if (this.points.some(p => Math.hypot(p.x-x,p.z-z) < pad + p.r + 10)) continue;
-                if (this.spawns.some(p => Math.abs(p.x-x) < rx + p.spread + 4 && Math.abs(p.z-z) < rz + 16)) continue;
-                if (this.buildings.some(b => ptInObb(x,z,b,pad+4)) || this.hedges.some(h => ptInObb(x,z,h,pad))) continue;
-                if (ponds.some(p => Math.hypot(x-p.x,z-p.z) < pad + p.rx + 8)) continue;
-                ponds.push({ x, z, rx, rz, depth, phase: (this.seed % 997 + x + z) % TAU });
-                break;
+        for (const [fx, fz, targetX, targetZ, depth] of sites) {
+            // A dense layout may require a smaller basin. All sizes exceed the old footprint.
+            searchSite: for (const scale of [1,.88,.80]) {
+                const rx = targetX*scale, rz = targetZ*scale;
+                const pad = Math.max(rx, rz) + 6;
+                for (let i = 0; i < Math.ceil((S / 7.5) ** 2); i++) {
+                    const radius = 5 * Math.sqrt(i), angle = i * 2.399963;
+                    const x = S * fx + radius * Math.cos(angle), z = S * fz + radius * Math.sin(angle);
+                    if (Math.min(x, z, S-x, S-z) < pad || this.nearRoad(x,z,pad)) continue;
+                    if (this.mode === "range" && (x > S/2 - pad || z < S*.68)) continue;
+                    if (this.river && this.riverNearest(x,z).d < pad + this.river.w / 2 + 8) continue;
+                    if (this.fordApproaches.some(ford => ptInObb(x,z,ford,pad))) continue;
+                    if (this.points.some(p => Math.hypot(p.x-x,p.z-z) < pad + p.r + 10)) continue;
+                    if (this.spawns.some(p => Math.abs(p.x-x) < rx + p.spread + 4 && Math.abs(p.z-z) < rz + 16)) continue;
+                    if (this.buildings.some(b => ptInObb(x,z,b,pad+4)) || this.hedges.some(h => ptInObb(x,z,h,pad))) continue;
+                    if (ponds.some(p => Math.hypot(x-p.x,z-p.z) < pad + p.rx + 8)) continue;
+                    ponds.push({ x, z, rx, rz, depth, phase: (this.seed % 997 + x + z) % TAU });
+                    break searchSite;
+                }
             }
         }
         // Remove props from the bed before assigning spatial and network indices.
@@ -254,20 +260,29 @@ export class World {
         return ponds;
     }
 
-    waterLevelAt(x, z) {
+    waterLevelAt(x, z, ground = this.h(x,z)) {
         for (const p of this.ponds) {
             if (Math.abs(x-p.x) <= p.rx && Math.abs(z-p.z) <= p.rz &&
-                pondDistance(p,x,z) <= 1 && this.h(x,z) < p.level) return p.level;
+                pondDistance(p,x,z) <= 1 && ground < p.level) return p.level;
         }
-        if (this.river && !this.river.frozen && this.h(x,z) < this.terrain.waterY &&
-            this.terrain.riverDist(x,z) <= this.river.w / 2 + 0.5) return this.terrain.waterY;
+        const river = this.river;
+        if (river && !river.frozen && ground < this.terrain.waterY &&
+            x >= river.minX && x <= river.maxX && z >= river.minZ && z <= river.maxZ &&
+            this.terrain.riverDist(x,z) <= river.w/2+.5) return this.terrain.waterY;
         return null;
+    }
+
+    waterDepthAt(x, z) {
+        const ground = this.h(x,z), level = this.waterLevelAt(x,z,ground);
+        return level === null ? 0 : level - ground;
     }
 
     /** Река с переправами. Мосты ставятся там, где русло пересекают дороги */
     addRiver(ctrl, w, frozen) {
         const pts = this.smoothLine(ctrl);
-        this.river = { pts, w, frozen };
+        const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]), reach = w/2+.5;
+        this.river = { pts, w, frozen, minX:Math.min(...xs)-reach, maxX:Math.max(...xs)+reach,
+            minZ:Math.min(...zs)-reach, maxZ:Math.max(...zs)+reach };
         const r = this.rng;
         // пересечения с дорогами → мосты
         const cross = [];
@@ -286,28 +301,16 @@ export class World {
         for (let tries = 0; tries < 40 && !frozen; tries++) {
             const k = r.int(2, pts.length - 3);
             const [x, z] = pts[k];
-            if (x < 20 || z < 20 || x > this.S - 20 || z > this.S - 20) continue;
+            if (Math.min(x,z,this.S-x,this.S-z) < 28) continue;
             if (cross.some((c) => Math.hypot(c.x - x, c.z - z) < 70)) continue;
             cross.push({ x, z, kind: "ford", a: Math.atan2(pts[k + 1][1] - z, pts[k + 1][0] - x) });
             if (cross.filter((c) => c.kind === "ford").length >= 2) break;
         }
         for (const c of cross) {
             c.hl = w / 2 + 3;
-            c.hw = c.kind === "bridge" ? 3.4 : 6;
+            c.hw = c.kind === "bridge" ? 3.4 : 9;
             this.bridges.push(c);
-        }
-        if (frozen) return;
-        // вода: цепочка окружностей, разорванная на переправах
-        const step = 2.5;
-        for (let i = 0; i < pts.length - 1; i++) {
-            const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
-            const L = Math.hypot(bx - ax, bz - az);
-            const n = Math.max(1, Math.ceil(L / step));
-            for (let k = 0; k < n; k++) {
-                const x = ax + (bx - ax) * k / n, z = az + (bz - az) * k / n;
-                if (cross.some((c) => Math.hypot(c.x - x, c.z - z) < c.hw + w * 0.25)) continue;
-                this.water.push({ x, z, r: w / 2 - 0.4 });
-            }
+            if (c.kind === "ford") this.fordApproaches.push({ x:c.x, z:c.z, a:c.a+Math.PI/2, hl:23, hw:c.hw });
         }
     }
 
@@ -391,6 +394,7 @@ export class World {
             const t = (i + 0.5) / n;
             const x = x1 + (x2 - x1) * t, z = z1 + (z2 - z1) * t;
             if (this.nearRoad(x, z, 0.5)) continue;
+            if (this.fordApproaches.some(ford => ptInObb(x,z,ford,L/n/2+1))) continue;
             let bad = false;
             for (const b of this.buildings) if (ptInObb(x, z, b, 0.6)) { bad = true; break; }
             for (const p of this.points) if (Math.hypot(x - p.x, z - p.z) < p.r + 3) bad = true;
@@ -433,7 +437,7 @@ export class World {
         }
         // река отделяет западный фланг: мосты на дорогах + брод
         const rx = cx - S * r.range(0.13, 0.16);
-        this.addRiver([[S * 0.1, -20], [rx - 25, S * 0.24], [rx + r.range(-8, 8), S * 0.5], [rx - 20, S * 0.76], [S * 0.1, S + 20]], 10, false);
+        this.addRiver([[S * 0.1, -20], [rx - 25, S * 0.24], [rx + r.range(-8, 8), S * 0.5], [rx - 20, S * 0.76], [S * 0.1, S + 20]], 15, false);
         // дома вдоль дорог
         for (const rd of this.roads.slice(0, 2)) {
             let side = 1;
@@ -729,7 +733,6 @@ export class World {
         for (const f of this.fences) add(f, "fence", f.hl + 0.5);
         for (const hy of this.hay) add(hy, "hay", hy.r);
         for (const bu of this.bushes) add(bu, "bush", bu.r);
-        for (const w of this.water) add(w, "water", w.r);
         for (const hg of this.hedges) add(hg, "hedge", hg.hl + 1);
         this._addSpatial = add;
     }
@@ -963,8 +966,11 @@ export class World {
         for (const t of this.trees) this.markNavCircle(t.x, t.z, 2.2, false, 3);
         for (const f of this.fences) this.markNavCircle(f.x, f.z, 2.5, false, 1.6);
         for (const hy of this.hay) this.markNavCircle(hy.x, hy.z, hy.r + 1.5, false, 1.4);
-        for (const w of this.water) this.markNavCircle(w.x, w.z, w.r + 2.2, true);
-        for (const c of this.bridges) if (c.kind === "ford") this.markNavCircle(c.x, c.z, c.hw, false, 1.8);
+        // На мелководье можно ехать. При прочих равных бот предпочтёт мост или брод.
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+            const depth = this.waterDepthAt((i+.5)*CELL,(j+.5)*CELL);
+            if (depth > 0) this.cost[j*n+i] = Math.max(this.cost[j*n+i],1+depth);
+        }
         for (const hg of this.hedges) this.markNavObbCost(hg, 1.5, 4);
         // края карты
         for (let i = 0; i < n; i++) {
@@ -1159,8 +1165,8 @@ class MinHeap {
 /** Коррекция проникновения и нормали отдельных контактов за шаг. */
 export function collideStatic(world, v, obb, dt) {
     let px = 0, pz = 0, contacts;
-    function contact(nx, nz, o, soft = false) {
-        (contacts ??= []).push({ nx, nz, o, soft });
+    function contact(nx, nz, o) {
+        (contacts ??= []).push({ nx, nz, o });
     }
     const crusher = !!v.def.boss;
     for (const e of world.query(obb.x, obb.z, Math.hypot(obb.hl, obb.hw) + 4)) {
@@ -1189,11 +1195,11 @@ export function collideStatic(world, v, obb, dt) {
                     px += m.x; pz += m.z;
                 }
             }
-        } else if (e.type === "rock" || e.type === "water") {
-            if (e.type === "rock" && canMountRock(v, o)) continue;
-            const m = circleObb(o.x, o.z, e.type === "water" ? o.r : o.r * 0.9, { x: obb.x + px, z: obb.z + pz, a: obb.a, hl: obb.hl, hw: obb.hw });
+        } else if (e.type === "rock") {
+            if (canMountRock(v, o)) continue;
+            const m = circleObb(o.x, o.z, o.r * 0.9, { x: obb.x + px, z: obb.z + pz, a: obb.a, hl: obb.hl, hw: obb.hw });
             if (m) {
-                contact(-m.nx, -m.nz, o, e.type === "water");
+                contact(-m.nx, -m.nz, o);
                 px -= m.x; pz -= m.z;
             }
         } else if (e.type === "tree" && o.alive && !o.fallen) {

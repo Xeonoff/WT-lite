@@ -9,6 +9,7 @@ const lookDir = (yaw, pitch) => [Math.cos(pitch) * Math.cos(yaw), Math.sin(pitch
 import { buildVehicleMesh, burnMesh, disposeVehicleMesh } from "./VehicleMesh.js";
 import { WorldMesh } from "./WorldMesh.js";
 import { BattleWater } from "./BattleWater.js";
+import { VehicleWetness } from "./VehicleWetness.js";
 import { Particles } from "./Particles.js";
 import { Effects } from "./Effects.js";
 import { hullToWorld } from "../sim/Armor.js";
@@ -104,6 +105,7 @@ export class Scene3D {
         this.sun.color.setHex(B.sun);
         this.sun.intensity = B.sunI * Wt.sunK;
         this.sun.shadow.radius = Wt.sunK < 0.6 ? 6 : 1;
+        for (const { water } of this.water.basins) this.renderer.compile(water.mesh, this.camera, this.scene);
         this.effects.setMarkColor(B.name === "Зима" ? 0x8d949a : B.name === "Пустыня" ? 0x8a7350 : 0x2c2a1f);
         this.dust = B.dust;
         const sp = battle.world.spawns[battle.playerTeam];
@@ -134,6 +136,7 @@ export class Scene3D {
     }
 
     removeVM(vm) {
+        vm.wetness.dispose();
         this.scene.remove(vm.root);
         if (vm.ring) { this.scene.remove(vm.ringG); vm.ring.geometry.dispose(); vm.ring.material.dispose(); }
         if (vm.loose) this.scene.remove(vm.loose);
@@ -145,6 +148,9 @@ export class Scene3D {
         if (vm) return vm;
         vm = buildVehicleMesh(v.def, this.battle.world.map.biome);
         vm.v = v;
+        vm.wetness = new VehicleWetness(vm.root);
+        // Use the same shader on the starting line, in water, and after drying.
+        if (this.water.basins.length) vm.wetness.attach();
         vm.markAcc = [0, 0];
         vm.lastPhase = [v.trackPhase[0], v.trackPhase[1]];
         vm.recoil = 0;
@@ -170,6 +176,7 @@ export class Scene3D {
         const b = this.battle;
         if (!b) return;
         const pt = b.playerTeam;
+        this.water.update(dt, b, this.camera);
         for (const v of b.vehicles) {
             const vm = this.ensureVM(v);
             const seen = v.team === pt || v.visible[pt] || v.dead;
@@ -189,8 +196,9 @@ export class Scene3D {
             if (v.recoil > 0) { vm.recoil = 1; v.recoil = 0; }
             vm.recoil = Math.max(0, vm.recoil - dt * 3.2);
             vm.barrel.position.x = -vm.recoil * vm.recoil * Math.min(0.7, v.def.gun.cal / 160);
+            if (v.dead && !vm.burnt) this.onDeathVisual(v, vm);
+            if (vm.root.visible || vm.wetness.amount) vm.wetness.update(v,b.world,dt,this.water);
             if (v.dead) {
-                if (!vm.burnt) this.onDeathVisual(v, vm);
                 this.wreckFx(v, vm, dt);
                 continue;
             }
@@ -234,7 +242,6 @@ export class Scene3D {
         }
         this.worldMesh?.updateFractures(dt);
         this.effects.syncTracers(b.shots, this.particles);
-        this.water.update(dt, b, this.camera);
         this.syncPickups(b.modeCtl.pickups, dt);
         if (this.worldMesh) this.worldMesh.updatePoints(b.modeCtl.points || (b.modeCtl.point ? [{ ...b.modeCtl.point, owner: -1, cap: b.modeCtl.cap }] : null), pt, b.time);
         this.particles.update(dt);
@@ -355,6 +362,7 @@ export class Scene3D {
 
     onDeathVisual(v, vm) {
         vm.burnt = true;
+        vm.wetness.dispose();
         burnMesh(vm);
         vm.deathT = this.battle.time;
         if (v.deathCause === "ammo") {
@@ -362,6 +370,7 @@ export class Scene3D {
             this.effects.throwTurret(vm.turret, vel, [rnd(-4, 4), 0, rnd(-4, 4)]);
             vm.loose = vm.turret;
         }
+        if (this.water.basins.length) vm.wetness.attach();
     }
 
     wreckFx(v, vm, dt) {

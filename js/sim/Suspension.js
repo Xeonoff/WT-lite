@@ -1,5 +1,6 @@
 import { clamp } from "../core/Utils.js";
 import { ROAD as BT7_ROAD, TRACK as BT7_TRACK, H as BT7_HULL } from "../data/models/BT7Spec.js";
+import { ROAD as SU76_ROAD, TRACK as SU76_TRACK, H as SU76_HULL } from "../data/models/SU76Spec.js";
 import { ROAD as KV_ROAD, TRACK as KV_TRACK } from "../data/models/KV1Spec.js";
 import { ROAD as T34_ROAD, TRACK as T34_TRACK, H as T34_HULL } from "../data/models/T34Spec.js";
 import { ROAD as TIGER_ROAD, TRACK as TIGER_TRACK, H as TIGER_HULL, axleZ } from "../data/models/TigerSpec.js";
@@ -28,6 +29,9 @@ function suspensionLayout(def) {
     } else if (def.model === "bt7") {
         first = BT7_ROAD.z.at(-1); last = BT7_ROAD.z[0]; count = BT7_ROAD.z.length;
         offsets = [-BT7_TRACK.x, BT7_TRACK.x];
+    } else if (def.model === "su76m") {
+        first = SU76_ROAD.z.at(-1); last = SU76_ROAD.z[0]; count = SU76_ROAD.z.length;
+        offsets = [-SU76_TRACK.x, SU76_TRACK.x];
     } else if (def.model === "t34_41") {
         first = T34_ROAD.z.at(-1); last = T34_ROAD.z[0]; count = T34_ROAD.z.length;
         offsets = [-T34_TRACK.x, T34_TRACK.x];
@@ -50,6 +54,7 @@ function suspensionLayout(def) {
     // У Т-34 под полкой оставляем 6 см на грунтозацеп и угол наклона звена.
     let compressionLimit = travel;
     if (def.model === "bt7") compressionLimit = Math.min(travel, BT7_HULL.fenderBottom - BT7_ROAD.y - BT7_ROAD.r - 0.05);
+    if (def.model === "su76m") compressionLimit = Math.min(travel, SU76_HULL.fenderBottom - SU76_ROAD.y - SU76_ROAD.r - 0.05);
     if (def.model === "t34_41") compressionLimit = Math.min(travel, T34_HULL.sponson - T34_ROAD.y - T34_ROAD.r - 0.06);
     if (def.model === "tiger_h1") compressionLimit = Math.min(travel, TIGER_HULL.sponson - TIGER_ROAD.y - TIGER_ROAD.r - 0.08);
     const beltSteps = def.model === "bt7" ? 8 : BELT_SUBDIVISIONS;

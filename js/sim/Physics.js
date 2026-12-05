@@ -7,7 +7,7 @@ export function vehicleObb(v) {
 }
 
 /** Интеграция движения машины по её вводу (throttle / steer) */
-export function driveVehicle(v, dt) {
+export function driveVehicle(v, dt, world) {
     if (v.static) { v.v = 0; v.w = 0; return; }
     const inp = v.input;
     const can = v.canDrive();
@@ -19,6 +19,8 @@ export function driveVehicle(v, dt) {
         const up = Math.sin(v.suspension?.grade || 0) * Math.sign(target);
         target *= clamp(1 - up * 2.6 / (up > 0 ? v.cardFactor("hill") : 1), 0.3, 1.15);
     }
+    const depth = world?.waterDepthAt(v.x,v.z) ?? 0;
+    target *= 1 - Math.min(.36,depth*.32);
     const acc = v.accel();
     const brake = 7.5 * v.cardFactor("brake");
     if (!can) v.v *= Math.max(0, 1 - dt * 2.8);
@@ -116,9 +118,9 @@ export function resolveWorldContact(world, v, dt, battle) {
     if (!push) return;
     v.x += push.x; v.z += push.z;
     if (battle) v.bumpT = battle.time;
-    for (const { nx, nz, o, soft } of push.contacts) {
+    for (const { nx, nz, o } of push.contacts) {
         if (v.dead) break;
-        impact(v, null, o, nx, nz, soft ? null : battle);
+        impact(v, null, o, nx, nz, battle);
     }
 }
 

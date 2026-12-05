@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { getVehicle, ALL_VEHICLES } from "../js/data/VehicleBuild.js";
 import { Vehicle } from "../js/sim/Vehicle.js";
 import { Battle } from "../js/sim/Battle.js";
-import { driveVehicle, resolveCollisions, settleOnGround } from "../js/sim/Physics.js";
+import { driveVehicle, resolveCollisions, resolveWorldContact, settleOnGround } from "../js/sim/Physics.js";
+import { World } from "../js/sim/World.js";
 import { packOwn, packVehicle } from "../js/net/Protocol.js";
 import { hullToWorld } from "../js/sim/Armor.js";
 import { beltTravel } from "../js/sim/Suspension.js";
@@ -217,5 +218,28 @@ test("A fast crest crossing preserves flight momentum until touchdown", () => {
         }
         assert.ok(freeSteps / hz > 0.4 && landed, "expected flight and landing");
         assert.ok(Math.abs(v.y - b.world.h(v.x, v.z)) < 0.06);
+    }
+});
+
+test("A vehicle crosses the Prokhorovka river on the bed at both marked fords", () => {
+    const world = new World("prokhorovka", 18, "domination");
+    assert.equal(world.fordApproaches.length, 2);
+    const bank = 18, dt = 1 / 60;
+    for (const f of world.fordApproaches) {
+        const c = Math.cos(f.a), s = Math.sin(f.a);
+        const v = tank("su76m", f.x-bank*c, f.z-bank*s, f.a);
+        settleOnGround(v,world);
+        v.input.throttle = 1;
+        let distance = -bank, maxDepth = 0;
+        for (let step = 0; step < 840 && distance < bank; step++) {
+            driveVehicle(v,dt,world);
+            resolveWorldContact(world,v,dt);
+            settleOnGround(v,world,dt);
+            distance = (v.x-f.x)*c + (v.z-f.z)*s;
+            maxDepth = Math.max(maxDepth,world.waterDepthAt(v.x,v.z));
+        }
+        assert.ok(distance >= bank);
+        assert.ok(maxDepth > .25 && maxDepth < .7);
+        assert.equal(world.waterDepthAt(v.x,v.z),0);
     }
 });

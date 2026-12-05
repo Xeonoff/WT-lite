@@ -6,6 +6,7 @@ import { createKV1, layoutTrack as layoutKV1Track, mergeGeometries as mergeModel
 import { createRatte, bindRatteRunningGear } from "./models/RatteModel.js";
 import { createBT7, layoutTrack as layoutBT7Track } from "./models/BT7Model.js";
 import { createT34, layoutTrack as layoutT34Track } from "./models/T34Model.js";
+import { createSU76M, layoutTrack as layoutSU76Track } from "./models/SU76Model.js";
 import { createTiger, layoutTrack as layoutTigerTrack } from "./models/TigerModel.js";
 import { wheelTravel, beltTravel, roadWheelRadius, BELT_SUBDIVISIONS } from "../sim/Suspension.js";
 
@@ -14,6 +15,7 @@ const DETAILED = {
     bt7: { create: createBT7, layoutTrack: layoutBT7Track },
     kv1: { create: createKV1, layoutTrack: layoutKV1Track },
     ratte: { create: createRatte, bindRunningGear: bindRatteRunningGear },
+    su76m: { create: createSU76M, layoutTrack: layoutSU76Track },
     t34_41: { create: createT34, layoutTrack: layoutT34Track },
     tiger_h1: { create: createTiger, layoutTrack: layoutTigerTrack },
 };
@@ -521,7 +523,7 @@ function paintDarkOf(camo) {
 
 function bakeDetailed(kv) {
     // внутреннее устройство в бою не показывается
-    for (const g of [...kv.modules, ...kv.crew, ...kv.zones]) g.parent.remove(g);
+    for (const g of [...(kv.battleHidden ?? kv.modules), ...kv.crew, ...kv.zones]) g.parent.remove(g);
     kv.root.updateMatrixWorld(true);
     const buckets = kv.frames ? Object.values(kv.frames) : [kv.hull, kv.turret, kv.gun];
     const keep = new Set([...kv.wheels, ...kv.tracks]);
@@ -578,7 +580,7 @@ function wrapDetailed(def, model, camo, kv) {
     const armUp = new THREE.Vector3(0, 1, 0), armDirection = new THREE.Vector3();
     model.traverse(mesh => {
         const mount = mesh.userData.suspensionArm;
-        if (mount) arms.push({ mesh, wheel: model.getObjectByName(mount.wheel), mount });
+        if (mount) arms.push({ mesh, wheel: model.getObjectByName(mount.wheel), mount, restScale: mesh.scale.y });
     });
     const meshes = [];
     model.traverse((o) => { if (o.isMesh && o.userData.kind !== "module" && !o.userData.moduleId && !o.userData.crewId && o.userData.kind !== "zone" && o.userData.kind !== "rounds") meshes.push(o); });
@@ -614,11 +616,11 @@ function wrapDetailed(def, model, camo, kv) {
                 const lift = state && Number(w.name.split(":")[2]) < state.count ? wheelTravel(state, side, w.position.z) : 0;
                 w.position.y = w.userData.restY + lift;
             }
-            for (const { mesh, wheel, mount } of arms) {
+            for (const { mesh, wheel, mount, restScale } of arms) {
                 const dy = wheel.position.y - mount.pivotY, dz = wheel.position.z - mount.pivotZ;
                 mesh.position.y = mount.pivotY + dy / 2;
                 armDirection.set(mount.dx ?? 0, dy, dz);
-                mesh.scale.y = armDirection.length() / mount.length;
+                mesh.scale.y = restScale * armDirection.length() / mount.length;
                 mesh.quaternion.setFromUnitVectors(armUp, armDirection.normalize());
             }
         },

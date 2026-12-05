@@ -104,7 +104,9 @@ export function createWater({
         white*=.42+.58*smoothstep(.18,.63,lace);
         color=mix(color,vec3(.87,.95,.89),white*.96);
         float bank=smoothstep(.015,.20,dep);
-        gl_FragColor=vec4(color,bank*mix(clamp(.26+.25*dep+.42*fres,.22,.93),.98,white));
+        float bodyContact=clamp(vSignal.z,0.,1.);
+        float opacity=clamp(.26+.25*dep+.42*fres,.22,.93)*(1.-.32*bodyContact);
+        gl_FragColor=vec4(color,bank*mix(opacity,.98,white));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -257,6 +259,7 @@ export function createWater({
       const swell=w*(.07*Math.sin(.69*pz+.44*px-time*1.35)+.035*Math.sin(1.3*px-.58*pz+1.6*time));
       pos.array[3*k+1]=(height[k]+swell)*shoreGain[k];
       signal.array[3*k]=foam[k]+Math.max(0,swell-.065)*2.5;
+      signal.array[3*k+2]=surfaceContact[k] ? THREE.MathUtils.smoothstep(source[k],.02,.22) : 0;
     }
     for(const k of wet){
       const i=k%nx,j=Math.floor(k/nx);
@@ -284,6 +287,7 @@ export function createWater({
   function reset(){
     for(const buffer of [height,velocity,foam,nextFoam,footprint,source])buffer.fill(0);
     lastSource.fill(0);drops.length=0;sourceReady=false;sourceElapsed=sprayCredit=0;seed=54733;
+    surfaceContact.fill(0);
     bodies.clear();time=pending=0;update(0);
   }
   /** One-shot impact. strength is vertical wave velocity in m/s. */

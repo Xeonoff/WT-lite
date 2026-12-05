@@ -46,12 +46,13 @@ function upperAngle(a, b) {
   return Math.atan2(dy, dz) + Math.asin((a.r - b.r) / Math.hypot(dz, dy));
 }
 
-export function createTrackBelt(rear, front, road, centers, track, stride = 1) {
+export function createTrackBelt(rear, front, road, centers, track, stride = 1, returnRollers = []) {
   const lowerCircles = [rear, ...[...centers].reverse().map(z => ({ z, y: road.y, r: road.r }))];
   function supportedPath(state, lane) {
     const upper = [front];
     const wheels = centers.map(z => ({ z, y: road.y + (state ? wheelTravel(state, lane, z) : 0), r: road.r }));
-    for (const next of [...wheels, rear]) {
+    const supports = returnRollers.length ? wheels.concat(returnRollers).sort((a,b) => b.z-a.z) : wheels;
+    for (const next of [...supports, rear]) {
       // Если лента уже натянута между соседями, вывешенный каток её вниз не тянет.
       while (upper.length >= 2 && upperAngle(upper.at(-2), upper.at(-1)) >= upperAngle(upper.at(-1), next)) upper.pop();
       upper.push(next);

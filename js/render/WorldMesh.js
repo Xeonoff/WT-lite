@@ -257,31 +257,24 @@ export class WorldMesh {
         // мосты
         const wood = new THREE.MeshStandardMaterial({ color: R.frozen ? 0x7d7a74 : 0x6b5638, roughness: 0.95 });
         for (const c of w.bridges) {
+            if (c.kind !== "bridge") continue;
             const g = new THREE.Group();
-            g.position.set(c.x, c.kind === "bridge" ? c.y : w.terrain.waterY, c.z);
+            g.position.set(c.x, c.y, c.z);
             g.rotation.y = -(c.a + Math.PI / 2);
-            if (c.kind === "bridge") {
-                const deck = new THREE.Mesh(new THREE.BoxGeometry(c.hl * 2, 0.12, c.hw * 2), wood);
-                deck.position.y = 0.1;
-                deck.receiveShadow = true;
-                g.add(deck);
-                for (const s of [-1, 1]) {
-                    const rail = new THREE.Mesh(new THREE.BoxGeometry(c.hl * 2, 0.7, 0.14), wood);
-                    rail.position.set(0, 0.45, s * (c.hw - 0.1));
-                    rail.castShadow = true;
-                    g.add(rail);
-                }
-                for (const sx of [-0.3, 0.3]) for (const s of [-1, 1]) {
-                    const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 3, 6), wood);
-                    pile.position.set(sx * c.hl, -1.2, s * (c.hw - 0.3));
-                    g.add(pile);
-                }
-            } else {
-                const shoal = new THREE.Mesh(new THREE.PlaneGeometry(c.hl * 2, c.hw * 2), new THREE.MeshStandardMaterial({ color: 0x9a8a62, transparent: true, opacity: 0.55, depthWrite: false, roughness: 1 }));
-                shoal.rotation.x = -Math.PI / 2;
-                shoal.position.y = -0.21;
-                shoal.renderOrder = 2;
-                g.add(shoal);
+            const deck = new THREE.Mesh(new THREE.BoxGeometry(c.hl * 2, 0.12, c.hw * 2), wood);
+            deck.position.y = 0.1;
+            deck.receiveShadow = true;
+            g.add(deck);
+            for (const s of [-1, 1]) {
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(c.hl * 2, 0.7, 0.14), wood);
+                rail.position.set(0, 0.45, s * (c.hw - 0.1));
+                rail.castShadow = true;
+                g.add(rail);
+            }
+            for (const sx of [-0.3, 0.3]) for (const s of [-1, 1]) {
+                const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 3, 6), wood);
+                pile.position.set(sx * c.hl, -1.2, s * (c.hw - 0.3));
+                g.add(pile);
             }
             this.group.add(g);
         }

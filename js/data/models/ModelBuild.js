@@ -193,7 +193,8 @@ export function applyModel(def, spec, moduleNames) {
 
     /* модули */
     const mods = [];
-    const tx0 = spec.SPROCKET.z - spec.SPROCKET.r - 0.04, tx1 = spec.IDLER.z + spec.IDLER.r + 0.04;
+    const tx0 = Math.min(spec.SPROCKET.z - spec.SPROCKET.r, spec.IDLER.z - spec.IDLER.r) - 0.04;
+    const tx1 = Math.max(spec.SPROCKET.z + spec.SPROCKET.r, spec.IDLER.z + spec.IDLER.r) + 0.04;
     const trackList = spec.tracks || [{ id: "trackL", x: T.x, width: T.width, top: T.top }, { id: "trackR", x: -T.x, width: T.width, top: T.top }];
     for (const tk of trackList) {
         // модель: +X — левый борт → в игре z = −x

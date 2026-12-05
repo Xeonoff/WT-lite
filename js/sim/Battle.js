@@ -200,7 +200,7 @@ export class Battle {
         for (const v of this.vehicles) {
             if (v.dead) continue;
             if (v.cards) { v.cards.startX = v.x; v.cards.startZ = v.z; v.cards.startA = v.a; }
-            driveVehicle(v, dt);
+            driveVehicle(v, dt, this.world);
             this.aimTurret(v, dt);
             v.update(dt, this.time);
             if (v.fire) fireTick(this, v, dt);

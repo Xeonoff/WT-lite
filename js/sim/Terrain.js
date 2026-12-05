@@ -130,17 +130,18 @@ export class Terrain {
                     const bank = WATER_Y + BANK;
                     if (d < half) {
                         const t = d / half;
-                        H[k] = R.frozen ? WATER_Y - 0.02 : WATER_Y - 0.35 - 1.3 * (1 - t * t);
+                        H[k] = R.frozen ? WATER_Y - 0.02 : WATER_Y - .86 * (1 - smooth01(t));
                     } else {
                         const s = smooth01((d - half) / valley);
                         // берег не выше окрестных холмов и не ниже уровня берега
-                        H[k] = bank + (Math.max(bank, H[k]) - bank) * s;
+                        const shore = R.frozen ? bank : WATER_Y + BANK * smooth01((d-half)/5);
+                        H[k] = shore + (Math.max(bank, H[k]) - shore) * s;
                     }
                 }
             }
             for (const c of world.bridges) {
                 if (c.kind === "bridge") pads.push({ x: c.x, z: c.z, a: c.a + Math.PI / 2, hl: c.hl + 4, hw: c.hw + 1, blend: 10, y: WATER_Y + BANK, causeway: true });
-                else pads.push({ x: c.x, z: c.z, a: c.a + Math.PI / 2, hl: c.hl + 2, hw: c.hw, blend: 9, y: R.frozen ? WATER_Y - 0.02 : WATER_Y - 0.28, ford: true });
+                else pads.push({ x: c.x, z: c.z, a: c.a + Math.PI / 2, hl: R.w/2 - 2, hw: c.hw, blend: 5, y: WATER_Y - 0.36, ford: true });
             }
         }
         // высота площадки — по уже прорезанному рельефу (здания у реки не встают на холм)

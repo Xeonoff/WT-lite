@@ -19,6 +19,7 @@
  *          openRear — двигатель спереди, боевое отделение в корме
  */
 import { H as BT7_HULL, TRACK as BT7_TRACK, GUN_MOUNT as K20 } from "./models/BT7Spec.js";
+import { H as SU76_HULL, TRACK as SU76_TRACK } from "./models/SU76Spec.js";
 import { H as T34_HULL, TRACK as T34_TRACK, GUN_MOUNT as F34 } from "./models/T34Spec.js";
 import { H as TIGER_HULL, TRACK as TIGER_TRACK, GUN_MOUNT as KWK36 } from "./models/TigerSpec.js";
 
@@ -235,14 +236,15 @@ export const VEHICLES = {
         model: "kv1",           // детальная модель: js/data/models/KV1Spec.js + js/render/models/KV1Model.js
     },
     su76m: {
+        model: "su76m",
         name: "СУ-76М", nation: "ussr", rank: 1, br: 3.0, role: "td",
         desc: "Лёгкая самоходка с открытой рубкой. Отличная пушка ЗиС-3 и малый силуэт, но броня символическая, а сверху экипаж не защищён — любой фугас рядом опасен.",
-        dims: { L: 5.0, W: 2.72, H: 1.14, tw: 0.42, th: 0.72 },
+        dims: { L: 4.77, W: 2.72, H: SU76_HULL.roof, tw: SU76_TRACK.width, th: SU76_TRACK.top },
         armor: {
             hull: { front: [25, 30], lower: [15, 45], side: [15, 0], rear: [15, 10], roof: [7] },
             turret: { front: [25, 28], side: [10, 22], rear: [10, 0], roof: [0] },
         },
-        turret: { x: -0.95, hl: 1.02, hw: 0.97, h: 0.8, shape: "casemate", casemate: true, open: true, arc: 15 },
+        turret: { x: SU76_HULL.casemateZ, hl: 0.91, hw: 1.17, h: 0.79, shape: "casemate", casemate: true, open: true, arc: 15 },
         gun: { name: "ЗиС-3", cal: 76, len: 3.25, reload: 5.4, disp: 2.0, aim: 1.4, elev: [-5, 15] },
         shells: [["br350a", 40], ["of350", 20], ["br350p", 8]],
         mob: { speed: 45, reverse: 7, pw: 16.5, hull: 42, turret: 22, mass: 10.5 },

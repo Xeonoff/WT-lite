@@ -386,7 +386,7 @@ export class NetBattle extends Battle {
         // та же физика, что на сервере, шагами не длиннее серверного тика
         for (let left = dt; left > 1e-4;) {
             const h = Math.min(left, 1 / 30);
-            driveVehicle(p, h);
+            driveVehicle(p, h, this.world);
             resolveWorldContact(this.world, p, h);
             settleOnGround(p, this.world, h);
             this.aimTurret(p, h);
