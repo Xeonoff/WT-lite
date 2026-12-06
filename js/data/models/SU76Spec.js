@@ -71,7 +71,6 @@ export const CREW = [
 export const SU76_SPEC = {
     id:"su76m", H, TRACK, IDLER, SPROCKET, zones,
     plates: () => [...BODY_PANELS,...shieldPlates],
-    belly: {min:[-1.92,.04,-.94],max:[1.92,.35,.94],side:"hull.left.0.a",zone:"hull.bottom.0.a"},
     turretPlan:[[-.91,1.17],[.91,1.17]],
     gunPivot:[MOUNT.x,MOUNT.y-H.roof,MOUNT.z-H.casemateZ], muzzle:MOUNT.muzzle,
     barrel:{z0:.29,z1:MOUNT.muzzle,r:.097},

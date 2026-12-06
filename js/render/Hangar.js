@@ -154,15 +154,18 @@ export class Hangar {
         const root = this.vm.root;
         root.updateWorldMatrix(true, false);
         const p = new THREE.Vector3().setFromMatrixPosition(root.matrixWorld);
-        const v = { def: this.def, x: p.x, z: p.z, a: -this.angle, turretRel: () => 0, gunRel: () => 0 };
-        const hit = raycastVehicle(v, [ro.x, ro.y - p.y, ro.z], [rd.x, rd.y, rd.z], 400);
+        const def = this.def;
+        const v = { def, x: p.x, y: p.y, z: p.z, a: -this.angle, turretRel: () => 0, gunRel: () => 0,
+            t2: def.turret2 ? { yaw: Math.PI, pitch: 0 } : null };
+        const hit = raycastVehicle(v, [ro.x, ro.y, ro.z], [rd.x, rd.y, rd.z], 400);
         if (!hit) return null;
         const info = plateInfo(v, hit);
+        if (!info.thick) return null;
         const n = tiltedNormal(hit.normal, info.vslope);
         const d = hit.dir;
         const cosT = clamp(-(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]), 0, 1);
         const theta = Math.acos(cosT) / DEG;
-        const eff = info.thick / Math.max(0.1, cosT);
+        const eff = info.thick / Math.max(0.14, cosT);
         return { hit, info, theta, eff };
     }
 
@@ -188,7 +191,7 @@ export class Hangar {
         this.camera.updateMatrixWorld();
         if (this.onHover && this.mode !== "model") {
             const pk = this.pick();
-            if (this.armor) this.armor.highlight(pk && pk.hit);
+            if (this.armor?.root.visible) this.armor.highlight(pk && pk.hit);
             this.onHover(pk, this.pointer);
         }
         r.setRenderTarget(null);

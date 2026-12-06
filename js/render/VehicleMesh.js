@@ -7,6 +7,9 @@ import { createRatte, bindRatteRunningGear } from "./models/RatteModel.js";
 import { createBT7, layoutTrack as layoutBT7Track } from "./models/BT7Model.js";
 import { createT34, layoutTrack as layoutT34Track } from "./models/T34Model.js";
 import { createSU76M, layoutTrack as layoutSU76Track } from "./models/SU76Model.js";
+import { createPzIIF, layoutTrack as layoutPzIITrack } from "./models/PzIIFModel.js";
+import { createPzIIIJ, layoutTrack as layoutPzIIITrack } from "./models/PzIIIJModel.js";
+import { createVK3001H, layoutTrack as layoutVKTrack } from "./models/VK3001HModel.js";
 import { createTiger, layoutTrack as layoutTigerTrack } from "./models/TigerModel.js";
 import { wheelTravel, beltTravel, roadWheelRadius, BELT_SUBDIVISIONS } from "../sim/Suspension.js";
 
@@ -14,10 +17,13 @@ import { wheelTravel, beltTravel, roadWheelRadius, BELT_SUBDIVISIONS } from "../
 const DETAILED = {
     bt7: { create: createBT7, layoutTrack: layoutBT7Track },
     kv1: { create: createKV1, layoutTrack: layoutKV1Track },
+    pz2f: { create: createPzIIF, layoutTrack: layoutPzIITrack },
+    pz3j: { create: createPzIIIJ, layoutTrack: layoutPzIIITrack },
     ratte: { create: createRatte, bindRunningGear: bindRatteRunningGear },
     su76m: { create: createSU76M, layoutTrack: layoutSU76Track },
     t34_41: { create: createT34, layoutTrack: layoutT34Track },
     tiger_h1: { create: createTiger, layoutTrack: layoutTigerTrack },
+    vk3001h: { create: createVK3001H, layoutTrack: layoutVKTrack },
 };
 const detailedTemplates = new Map();
 
@@ -525,7 +531,9 @@ function bakeDetailed(kv) {
     // внутреннее устройство в бою не показывается
     for (const g of [...(kv.battleHidden ?? kv.modules), ...kv.crew, ...kv.zones]) g.parent.remove(g);
     kv.root.updateMatrixWorld(true);
-    const buckets = kv.frames ? Object.values(kv.frames) : [kv.hull, kv.turret, kv.gun];
+    const buckets = new Set(kv.frames ? Object.values(kv.frames) : [kv.hull, kv.turret, kv.gun]);
+    // Merge nested wheel details in axle coordinates so the whole rim can move.
+    for (const wheel of kv.wheelFrames || []) buckets.add(wheel);
     const keep = new Set([...kv.wheels, ...kv.tracks]);
     const groups = new Map();
     const remove = [];
@@ -533,7 +541,7 @@ function bakeDetailed(kv) {
         if (o.isLineSegments) { remove.push(o); return; }
         if (!o.isMesh || o.isInstancedMesh || keep.has(o) || keep.has(o.parent) || o.userData.recoil || o.userData.suspensionArm) return;
         let b = o.parent;
-        while (b && !buckets.includes(b)) b = b.parent;
+        while (b && !buckets.has(b)) b = b.parent;
         if (!b) return;
         const key = b.uuid + "|" + o.material.uuid;
         if (!groups.has(key)) groups.set(key, { bucket: b, material: o.material, geos: [] });
@@ -580,7 +588,12 @@ function wrapDetailed(def, model, camo, kv) {
     const armUp = new THREE.Vector3(0, 1, 0), armDirection = new THREE.Vector3();
     model.traverse(mesh => {
         const mount = mesh.userData.suspensionArm;
-        if (mount) arms.push({ mesh, wheel: model.getObjectByName(mount.wheel), mount, restScale: mesh.scale.y });
+        if (!mount) return;
+        arms.push({
+            mesh, wheel: model.getObjectByName(mount.wheel), restY: mesh.position.y,
+            restSpan: armUp.clone().multiplyScalar(mount.length).applyQuaternion(mesh.quaternion),
+            scalePerMeter: mesh.scale.y / mount.length,
+        });
     });
     const meshes = [];
     model.traverse((o) => { if (o.isMesh && o.userData.kind !== "module" && !o.userData.moduleId && !o.userData.crewId && o.userData.kind !== "zone" && o.userData.kind !== "rounds") meshes.push(o); });
@@ -616,11 +629,13 @@ function wrapDetailed(def, model, camo, kv) {
                 const lift = state && Number(w.name.split(":")[2]) < state.count ? wheelTravel(state, side, w.position.z) : 0;
                 w.position.y = w.userData.restY + lift;
             }
-            for (const { mesh, wheel, mount, restScale } of arms) {
-                const dy = wheel.position.y - mount.pivotY, dz = wheel.position.z - mount.pivotZ;
-                mesh.position.y = mount.pivotY + dy / 2;
-                armDirection.set(mount.dx ?? 0, dy, dz);
-                mesh.scale.y = restScale * armDirection.length() / mount.length;
+            for (const { mesh, wheel, restY, restSpan, scalePerMeter } of arms) {
+                // Смещение катка одинаково в обеих системах, их начала могут быть на разной высоте.
+                const travel = wheel.position.y - wheel.userData.restY;
+                mesh.position.y = restY + travel / 2;
+                armDirection.copy(restSpan);
+                armDirection.y += travel;
+                mesh.scale.y = armDirection.length() * scalePerMeter;
                 mesh.quaternion.setFromUnitVectors(armUp, armDirection.normalize());
             }
         },

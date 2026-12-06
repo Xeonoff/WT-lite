@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-import { H, GUN_MOUNT, ROAD, REAR, FRONT, TRACK } from '../../data/models/BT7Spec.js';
+import { H, GUN_MOUNT, ROAD, REAR, FRONT, TRACK, DRIVER_HATCH, hullPanels } from '../../data/models/BT7Spec.js';
 import { createTrackBelt } from './TrackBelt.js';
 import { barrelGeometry, barrelMaterial } from './Barrel.js';
 import { mergeGeometries } from './KV1Model.js';
@@ -46,17 +46,7 @@ export function createBT7(options = {}) {
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     const obj=mesh(p,g,green,0,0,0,name); armor.push(obj); return obj;
   }
-  // Successive transverse frames narrow toward the driver's nose.
-  const frames=[[-2.78,.74,.72,1.13],[-2.46,.86,.43,1.48],[-.65,.88,.40,1.57],[1.04,.86,.40,1.57],[1.68,.64,.41,1.29],[2.78,.30,.68,.80]];
-  const ring=([z,w,b,t])=>[[-w,b,z],[w,b,z],[w,t,z],[-w,t,z]];
-  panel(shell,ring(frames[0]).reverse(),'Корма');
-  frames.slice(1).forEach((frame,i)=>{
-    const a=ring(frames[i]), b=ring(frame);
-    ['Днище','Левый борт',i>=3?'Нос':'Настил','Правый борт'].forEach((name,j)=>{
-      const k=(j+1)%4; panel(shell,[a[j],a[k],b[k],b[j]],name);
-    });
-  });
-  panel(shell,ring(frames.at(-1)),'Нос');
+  for (const { name, points } of hullPanels()) panel(shell, points, name);
   // Body width excluding the frame aerial: roughly 0.60 of the fender span
   // on the 1935 four-view sheet (bronetehnika.narod.ru/bt7/bt7_58.gif).
   const widthFactor=.85;
@@ -83,7 +73,9 @@ export function createBT7(options = {}) {
     const light=cyl(shell,.104,.115,.14,edge,s*.73,1.405,1.39,'Фара'); light.rotation.x=Math.PI/2;
     const lens=cyl(shell,.086,.086,.012,0xc0b997,s*.73,1.405,1.467,'Стекло'); lens.rotation.x=Math.PI/2;
   }
-  const hatch=box(shell,.60,.075,.53,edge,0,1.445,1.39,'Люк водителя'); hatch.rotation.x=.413;
+  const hatchSpec = DRIVER_HATCH;
+  const hatch = box(shell, hatchSpec.w, hatchSpec.h, hatchSpec.d, edge, 0, hatchSpec.y, hatchSpec.z, 'Люк водителя');
+  hatch.rotation.x = hatchSpec.pitch;
   box(shell,.31,.05,.06,metal,0,1.56,1.27,'Смотровая щель');
   for(let i=0;i<13;i++) box(shell,1.12,.038,.045,edge,0,1.535+(i*.003),-1.95+i*.084,'Жалюзи');
   for(const s of [-1,1]){
@@ -113,7 +105,7 @@ export function createBT7(options = {}) {
       const from=new T.Vector3((innerX-TRACK.x)*s,mountY,z);
       const to=new T.Vector3(0,y,z);
       const arm=cyl(side,.082,.10,from.distanceTo(to),edge,0,0,0,'Кронштейн · '+title);
-      if (roadWheel) arm.userData.suspensionArm = { wheel: wheel.name, pivotY: from.y, pivotZ: from.z, dx: to.x - from.x, length: from.distanceTo(to) };
+      if (roadWheel) arm.userData.suspensionArm = { wheel: wheel.name, length: from.distanceTo(to) };
       arm.position.addVectors(from,to).multiplyScalar(.5);
       arm.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),to.clone().sub(from).normalize());
       box(side,.095,.20,.22,green,from.x,from.y,from.z,'Опора · '+title);

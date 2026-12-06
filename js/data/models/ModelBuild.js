@@ -87,14 +87,13 @@ function prismPlanes(poly, n, t, zone) {
 
 /**
  * Ослабленная зона (смотровой прибор, шаровая установка, люк): тонкая плита поверх основного листа,
- * приподнятая на 1,5 см, чтобы попадание в неё считалось раньше листа.
+ * приподнятая над листом на lift (по умолчанию 1,5 см), чтобы луч пересёк её первой.
  * c — точка на поверхности листа, n — наружная нормаль, u — направление ширины, round — восьмиугольник.
  */
-export function patchPart({ frame, id, c, n, u, w, h, mm, name, round = false }) {
+export function patchPart({ frame, id, c, n, u, w, h, mm, name, round = false, lift = 0.015 }) {
     n = norm(n);
     u = norm(sub(u, n.map((x) => x * dot(u, n))));
     const v = cross(n, u);
-    const lift = 0.015;
     const at = (a, b) => [0, 1, 2].map((k) => c[k] + u[k] * a + v[k] * b + n[k] * lift);
     const pts = [];
     if (round) for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2; pts.push(at(Math.cos(a) * w / 2, Math.sin(a) * h / 2)); }
@@ -146,7 +145,7 @@ const rotZ = ([x, y, z], a) => (a ? [x * Math.cos(a) - y * Math.sin(a), x * Math
  * moduleNames — игровые названия типов модулей (MODULE_NAMES).
  */
 export function applyModel(def, spec, moduleNames) {
-    const Z = spec.zones, H = spec.H, T = spec.TRACK;
+    const Z = spec.zones, T = spec.TRACK;
     const plateOf = (zone) => ({ zone, mm: Z[zone].mm, name: Z[zone].g, est: !!Z[zone].est });
     // деталь попадания по системе: корпус, главная башня (с орудием), кормовая башня (с орудием)
     const partId = (frame) => (frame === "hull" ? "hull" : frame === "turret2" || frame === "gun2" ? "turret2" : "turret");
@@ -163,18 +162,6 @@ export function applyModel(def, spec, moduleNames) {
             else parts.push({ id: partId(P.parent), frame: P.parent, kind: "convex", plate, planes, module: P.flak || undefined, center });
         }
     }
-    // днище с ходовой между гусеницами — снаряд не проходит под корпусом
-    if (spec.belly) {
-        const Bl = spec.belly;
-        parts.push({ id: "hull", frame: "hull", kind: "box", min: Bl.min, max: Bl.max,
-            plates: { side: plateOf(Bl.side), front: plateOf(Bl.side), rear: plateOf(Bl.side), bottom: plateOf(Bl.zone), roof: plateOf(Bl.zone) } });
-    } else {
-        parts.push({
-            id: "hull", frame: "hull", kind: "box", min: [H.rearBottomZ, 0.04, -H.halfLow], max: [H.noseBottomZ, H.bottom, H.halfLow],
-            plates: { side: plateOf("hull.side.lower"), front: plateOf("hull.front.lower"), rear: plateOf("hull.rear.lower"), bottom: plateOf("hull.bottom.front"), roof: plateOf("hull.bottom.front") },
-        });
-    }
-
     /* ослабленные зоны модели: накладки на листы и выступающие колпаки */
     for (const W of spec.weakZones || []) {
         if (W.box) {
@@ -207,7 +194,8 @@ export function applyModel(def, spec, moduleNames) {
     const barrels = spec.barrels || [{ id: "barrel", frame: "gun", x: 0, ...spec.barrel, hp: 60 }];
     for (const B of barrels) {
         const zc = -(B.x || 0);
-        const barrel = { id: B.id, type: "barrel", frame: B.frame, shape: "box", min: [B.z0, -B.r, zc - B.r], max: [B.z1, B.r, zc + B.r], c: [(B.z0 + B.z1) / 2, 0, zc], maxHp: B.hp || 60 };
+        const yc = B.y || 0;
+        const barrel = { id: B.id, type: "barrel", frame: B.frame, shape: "box", min: [B.z0, yc - B.r, zc - B.r], max: [B.z1, yc + B.r, zc + B.r], c: [(B.z0 + B.z1) / 2, yc, zc], maxHp: B.hp || 60 };
         mods.push(barrel);
         parts.push({ id: B.id, frame: B.frame, kind: "box", min: barrel.min, max: barrel.max, module: B.id });
     }
@@ -242,6 +230,7 @@ export function applyModel(def, spec, moduleNames) {
     def.turretOutline = outline;
     def.gunPivot = toGame(spec.gunPivot);
     def.gun.len = spec.muzzle;
-    def.muzzleY = def.dims.H + def.gunPivot[1];
+    if (spec.muzzleOffset) def.gun.muzzleOffset = spec.muzzleOffset;
+    def.muzzleY = def.dims.H + def.gunPivot[1] + (spec.muzzleOffset?.[0] || 0);
     def.detailed = spec.id;
 }

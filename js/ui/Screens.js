@@ -9,7 +9,7 @@ import { MAPS, MAP_ORDER, MODES, WEATHER, BIOME_WEATHER } from "../data/Maps.js"
 import { drawScheme, freshSnap } from "../render/Xray.js";
 import { REFERENCE } from "./Reference.js";
 import { enhanceSelect } from "./Dropdown.js";
-import { ARMOR_SCALE } from "../render/ArmorView.js";
+import { ARMOR_SCALE, WEAK_ZONE_COLOR } from "../render/ArmorView.js";
 import { defaultServerUrl, normalizeServerUrl } from "../net/NetClient.js";
 import { MODULE_CATEGORIES as KV1_CATEGORIES, CREW_ROLES as KV1_CREW } from "../data/models/KV1Spec.js";
 import { MODULE_CATEGORIES as BT7_CATEGORIES } from "../data/models/BT7Spec.js";
@@ -289,7 +289,7 @@ export class Screens {
             return `<div class="lslot sm" data-act="hSel" data-v="${id}"><img src="${this.game.hangar.thumbnail(id)}" alt=""><b>${v.name}</b></div>`;
         }).join("");
         this.game.hangar.show(this.hangarSel);
-        if (this.hMode === "modules") this.setHangarMode("modules");
+        if (this.hMode !== "model") this.setHangarMode(this.hMode);
         if (!getVehicle(this.hangarSel).boss) d.lastVehicle[nation] = this.hangarSel;
     }
 
@@ -359,13 +359,15 @@ export class Screens {
         const lg = $("hLegend");
         lg.classList.toggle("hidden", mode === "model");
         $("hViewHint").textContent = mode === "model" ? "ЛКМ + движение — вращать · колесо — масштаб · двойной клик — сброс"
-            : "наведите на лист брони — толщина и угол к линии взгляда";
+            : "Наведите на броню, чтобы увидеть толщину и угол попадания";
         if (mode === "armor") {
             const max = ARMOR_SCALE[ARMOR_SCALE.length - 1][0];
             const grad = ARMOR_SCALE.map(([t, c]) => `${c} ${(t / max) * 100}%`).join(", ");
+            const weak = this.game.hangar.def?.parts.some((p) => p.weak || p.plate?.weak);
             lg.innerHTML = `<div class="lt">Толщина брони, мм</div><div class="lb" style="background:linear-gradient(90deg, ${grad})"></div>
                 <div class="ln">${[0, 30, 80, 150, max].map((t) => `<span>${t}${t === max ? "+" : ""}</span>`).join("")}</div>
-                <div class="lk" style="margin-top:6px"><span><i style="background:#5a6068"></i>гусеницы и экраны (разнесённая броня)</span></div>`;
+                <div class="lk" style="margin-top:6px"><span><i style="background:#5a6068"></i>гусеницы и экраны</span>
+                    ${weak ? `<span><i style="border:1px solid ${WEAK_ZONE_COLOR}"></i>ослабленная зона</span>` : ""}</div>`;
         } else if (mode === "modules") {
             const def = this.game.hangar.def;
             const D = def && DETAILED_LEGEND[def.model];
@@ -382,15 +384,17 @@ export class Screens {
         const el = $("armorTip");
         if (!pk || !ptr) { if (this.tipKey) { el.classList.add("hidden"); this.tipKey = ""; } return; }
         const { info, theta, eff, hit } = pk;
-        const key = hit.id + info.name + Math.round(theta / 2);
+        const def = this.game.hangar.def;
+        const key = [def.id, hit.id, info.name, info.thick, info.vslope, Math.round(theta), Math.round(eff)].join("|");
         if (key !== this.tipKey) {
             this.tipKey = key;
-            const def = this.game.hangar.def;
-            const where = hit.id === "hull" ? "корпус" : hit.id === "turret" ? (def.turret.casemate ? "рубка" : "башня") : hit.id === "barrel" ? "орудие" : "ходовая часть";
+            const where = info.barrel ? "орудие" : hit.id === "hull" ? "корпус"
+                : hit.id === "turret2" ? "кормовая башня"
+                : hit.id === "turret" ? (def.turret.casemate ? "рубка" : "башня") : "ходовая часть";
             el.innerHTML = info.spaced
                 ? `<b>${info.name[0].toUpperCase() + info.name.slice(1)}</b><span class="num">${info.thick}</span>мм · разнесённая броня<br>снижает пробитие, подрывает фугасы`
-                : `<b>${info.name[0].toUpperCase() + info.name.slice(1)}</b><span class="num">${Math.round(info.thick)}</span>мм · ${where}<br>`
-                  + `угол к взгляду <em>${Math.round(theta)}°</em> → приведённая <em>${Math.round(eff)} мм</em>`
+                : `<b>${info.name[0].toUpperCase() + info.name.slice(1)}</b><span class="num">${Math.round(info.thick)}</span>мм · ${info.weak ? "ослабленная зона" : where}<br>`
+                  + `угол попадания <em>${Math.round(theta)}°</em> · по линии взгляда <em>${Math.round(eff)} мм</em>`
                   + (info.vslope ? `<br>наклон листа ${info.vslope}°` : "");
             el.classList.remove("hidden");
         }

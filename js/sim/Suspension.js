@@ -1,6 +1,7 @@
 import { clamp } from "../core/Utils.js";
 import { ROAD as BT7_ROAD, TRACK as BT7_TRACK, H as BT7_HULL } from "../data/models/BT7Spec.js";
 import { ROAD as SU76_ROAD, TRACK as SU76_TRACK, H as SU76_HULL } from "../data/models/SU76Spec.js";
+import { GERMAN_MODELS } from "../data/models/GermanDimensions.js";
 import { ROAD as KV_ROAD, TRACK as KV_TRACK } from "../data/models/KV1Spec.js";
 import { ROAD as T34_ROAD, TRACK as T34_TRACK, H as T34_HULL } from "../data/models/T34Spec.js";
 import { ROAD as TIGER_ROAD, TRACK as TIGER_TRACK, H as TIGER_HULL, axleZ } from "../data/models/TigerSpec.js";
@@ -13,6 +14,8 @@ const SPRINGS = {
 };
 
 export function roadWheelRadius(def) {
+    const modelRadius = GERMAN_MODELS[def.model]?.gear.road.r;
+    if (modelRadius) return modelRadius;
     const { type, wheels } = def.susp;
     return def.dims.th * ({ christie: 0.47, kv: 0.33, interleaved: 0.44,
         small: wheels >= 8 ? 0.26 : wheels === 5 ? 0.36 : 0.31 }[type] || 0.3);
@@ -22,6 +25,7 @@ export const BELT_SUBDIVISIONS = 4;
 
 function suspensionLayout(def) {
     const { L, W, th, tw } = def.dims;
+    const germanGear = GERMAN_MODELS[def.model]?.gear;
     let first, last, offsets, count = def.susp.wheels;
     if (def.model === "kv1") {
         first = KV_ROAD.z[0]; last = KV_ROAD.z.at(-1); count = KV_ROAD.z.length;
@@ -32,6 +36,10 @@ function suspensionLayout(def) {
     } else if (def.model === "su76m") {
         first = SU76_ROAD.z.at(-1); last = SU76_ROAD.z[0]; count = SU76_ROAD.z.length;
         offsets = [-SU76_TRACK.x, SU76_TRACK.x];
+    } else if (germanGear) {
+        const { road, track } = germanGear;
+        first = road.z[0]; last = road.z.at(-1); count = road.z.length;
+        offsets = [-track.x,track.x];
     } else if (def.model === "t34_41") {
         first = T34_ROAD.z.at(-1); last = T34_ROAD.z[0]; count = T34_ROAD.z.length;
         offsets = [-T34_TRACK.x, T34_TRACK.x];
@@ -55,6 +63,7 @@ function suspensionLayout(def) {
     let compressionLimit = travel;
     if (def.model === "bt7") compressionLimit = Math.min(travel, BT7_HULL.fenderBottom - BT7_ROAD.y - BT7_ROAD.r - 0.05);
     if (def.model === "su76m") compressionLimit = Math.min(travel, SU76_HULL.fenderBottom - SU76_ROAD.y - SU76_ROAD.r - 0.05);
+    if (germanGear) compressionLimit = Math.min(travel, germanGear.fender-germanGear.road.y-germanGear.road.r-.08);
     if (def.model === "t34_41") compressionLimit = Math.min(travel, T34_HULL.sponson - T34_ROAD.y - T34_ROAD.r - 0.06);
     if (def.model === "tiger_h1") compressionLimit = Math.min(travel, TIGER_HULL.sponson - TIGER_ROAD.y - TIGER_ROAD.r - 0.08);
     const beltSteps = def.model === "bt7" ? 8 : BELT_SUBDIVISIONS;

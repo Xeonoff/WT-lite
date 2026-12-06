@@ -45,7 +45,7 @@ export function hullToWorld(v, p) {
 export function dirWorldToHull(v, d) { return unroll(pitchDown(irot(d, v.a), v.pitch || 0), v.roll || 0); }
 export function dirHullToWorld(v, d) { return rot(pitchUp(rollR(d, v.roll || 0), v.pitch || 0), v.a); }
 
-function turretOrigin(v) { return [v.def.turret.x, v.def.dims.H, 0]; }
+function turretOrigin(v) { return [v.def.turret.x, v.def.dims.H, v.def.turret.z || 0]; }
 
 /*
  * Кормовая башня (у «Ратте»): turret2 — на крыше корпуса в def.turret2.origin, поворот v.t2.yaw;
@@ -116,8 +116,10 @@ export function dirHullToFrame(v, frame, d) {
 }
 
 /** Мировые координаты дульного среза */
-export function muzzleWorld(v) {
-    return hullToWorld(v, frameToHull(v, "gun", [v.def.gun.len, 0, 0]));
+export function muzzleWorld(v, lateral = 0) {
+    const { len, muzzleOffset } = v.def.gun;
+    const y = muzzleOffset?.[0] || 0, z = muzzleOffset?.[1] || 0;
+    return hullToWorld(v, frameToHull(v, "gun", [len, y, z + lateral]));
 }
 export function gunPivotWorld(v) {
     return hullToWorld(v, frameToHull(v, "gun", [0, 0, 0]));
@@ -197,7 +199,7 @@ export function plateInfo(v, hit) {
     if (md && md.type === "barrel") return { thick: 25, vslope: 0, name: "ствол орудия", barrel: true };
     // лист детальной модели: толщина и название — свои, наклон — в самой геометрии
     const pl = hit.part.plate || (hit.part.plates && (hit.part.plates[hit.face] || hit.part.plates.side));
-    if (pl) return { thick: pl.mm, vslope: 0, name: pl.name, face: pl.zone, plate: true };
+    if (pl) return { thick: pl.mm, vslope: 0, name: pl.name, face: pl.zone, plate: true, weak: !!(pl.weak || hit.part.weak) };
     let src, names;
     if (id === "hull") { src = A.hull; names = PLATE_NAMES.hull; }
     else { src = A.turret; names = v.def.turret.casemate ? PLATE_NAMES.casemate : PLATE_NAMES.turret; }

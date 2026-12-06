@@ -573,7 +573,7 @@ export function createKV1(options = {}) {
             wheel(running(hull, dmesh(geoRoad, x, ROAD.y, z), `Опорный каток ${i + 1} (${sideName} борт), Ø600 мм`, mats.steel), ROAD.r, i);
             const pivot = V(s * 0.99, 0.60, z + 0.36), hub = V(s * 0.99, ROAD.y, z);
             const arm = running(hull, limb(pivot, hub, 0.045, mats.darkSteel), "Балансир подвески", mats.darkSteel);
-            arm.userData.suspensionArm = { wheel: `wheel:${s}:${i}`, pivotY: pivot.y, pivotZ: pivot.z, length: pivot.distanceTo(hub) };
+            arm.userData.suspensionArm = { wheel: `wheel:${s}:${i}`, length: pivot.distanceTo(hub) };
             running(hull, dmesh(cylGeo(0.075, 0.10, "x", 14), s * 0.95, 0.60, z + 0.36), "Кронштейн балансира", mats.paintDark);
             running(hull, dmesh(new THREE.BoxGeometry(0.08, 0.08, 0.14), s * 0.94, 0.80, z + 0.12), "Ограничитель хода балансира", mats.paintDark);
         });

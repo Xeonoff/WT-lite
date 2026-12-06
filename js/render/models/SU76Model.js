@@ -214,8 +214,7 @@ export function createSU76M(){
       wheels.push(wheel);
       const pivot=[-s*.30,road ? y+.18 : y,road ? z+.12 : z];
       const arm=rod(side,'Рычаг подвески',pivot,[0,y,z],road ? .065 : .049,shadow);
-      if (road) arm.userData.suspensionArm={wheel:wheel.name,pivotY:pivot[1],pivotZ:pivot[2],
-        dx:-pivot[0],length:arm.scale.y};
+      if (road) arm.userData.suspensionArm = { wheel: wheel.name, length: arm.scale.y };
       const disc=(n,rad,a,b,c)=>cylinder(wheel,n,V(s*a,0,0),V(s*b,0,0),rad,rad,c);
       disc('Обод',r,-.105,.105,i===7?steel:rubber);disc('Диск',r*.86,-.112,.117,olive);
       disc('Штамповка',r*.70,.117,.126,shadow);disc('Ступица',r*.31,.124,.154,olive);disc('Колпак',r*.17,.152,.16,steel);

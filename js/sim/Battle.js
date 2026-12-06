@@ -11,7 +11,7 @@ import { archiveShell, cardEvent } from "./ArchiveEffects.js";
 import { Brain } from "./AI.js";
 import { driveVehicle, resolveCollisions, settleOnGround } from "./Physics.js";
 import { Shot, updateShots } from "./Projectiles.js";
-import { hullToWorld, worldToHull, hullToFrame, frameToHull, dirFrameToHull, dirHullToWorld } from "./Armor.js";
+import { hullToWorld, worldToHull, hullToFrame, frameToHull, dirFrameToHull, dirHullToWorld, muzzleWorld } from "./Armor.js";
 import { fireTick } from "./Damage.js";
 import { DominationMode } from "./modes/Domination.js";
 import { WavesMode } from "./modes/Waves.js";
@@ -251,7 +251,9 @@ export class Battle {
             want = clamp(want, -arc, arc);
         } else {
             // относительный угол башни: от центра башни на точку
-            want = Math.atan2(loc[2], loc[0] - T.x);
+            const x = loc[0] - T.x, z = loc[2] - (T.z || 0);
+            const bore = v.def.gun.muzzleOffset?.[1] || 0;
+            want = Math.atan2(z, x) - Math.asin(clamp(bore / Math.max(1,Math.hypot(x,z)), -1, 1));
         }
         const rate = v.turretRate();
         const d = angDiff(v.tr, want);
@@ -289,7 +291,7 @@ export class Battle {
     /** Линия выстрела — фактическая ось ствола (с наклоном корпуса на склоне) */
     fireLine(v, barrel = 0) {
         const off = v.def.gun.barrels ? v.def.gun.barrels[barrel] || 0 : 0;
-        const m = hullToWorld(v, frameToHull(v, "gun", [v.def.gun.len, 0, off]));
+        const m = muzzleWorld(v, off);
         const dir = dirHullToWorld(v, dirFrameToHull(v, "gun", [1, 0, 0]));
         const yaw = Math.atan2(dir[2], dir[0]);
         const pitch = Math.asin(clamp(dir[1], -1, 1));

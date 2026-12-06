@@ -404,6 +404,5 @@ export const RATTE_SPEC = {
     },
     // разнесённая броня: гусеницы по 3 на борт
     tracks: TRACK.xs.flatMap((x, k) => [1, -1].map((s) => ({ id: (s > 0 ? "trackL" : "trackR") + (k === 2 ? "" : k === 1 ? "2" : "3"), x: s * x, width: TRACK.width, top: TRACK.top, mm: 40, hp: 280 }))),
-    belly: { min: [zRear(H.bottom), 0.3, -H.halfBelly], max: [zLow(H.bottom), H.bottom, H.halfBelly], zone: "hull.bottom", side: "hull.side.lower" },
     plates: armorPlates, modules: MODULES, crew: CREW, weakZones: weakZones(),
 };

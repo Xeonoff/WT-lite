@@ -11,6 +11,7 @@ export const ARMOR_SCALE = [
     [0, "#3d7bd9"], [15, "#3fb6d6"], [30, "#3fcf8e"], [50, "#a6dc3c"],
     [80, "#f2d03b"], [110, "#f39a2e"], [150, "#e8483a"], [220, "#b0205a"],
 ];
+export const WEAK_ZONE_COLOR = "#ffdb9c";
 const SCALE = ARMOR_SCALE.map(([t, c]) => [t, new THREE.Color(c)]);
 
 export function armorColor(mm) {
@@ -32,7 +33,7 @@ function boxPlanes(part) {
     return [
         { n: [1, 0, 0], d: max[0], face: f("front") }, { n: [-1, 0, 0], d: -min[0], face: f("rear") },
         { n: [0, 1, 0], d: max[1], face: f("roof") }, { n: [0, -1, 0], d: -min[1], face: f("bottom") },
-        { n: [0, 0, 1], d: max[2], face: "side" }, { n: [0, 0, -1], d: -min[2], face: "side" },
+        { n: [0, 0, 1], d: max[2], face: f("side") }, { n: [0, 0, -1], d: -min[2], face: f("side") },
     ];
 }
 
@@ -74,12 +75,25 @@ function polyGeometry(poly) {
     return g;
 }
 
-function edgeGeometry(poly) {
-    const pos = [];
-    for (let k = 0; k < poly.length; k++) pos.push(...poly[k], ...poly[(k + 1) % poly.length]);
+function edgeGeometry(edges) {
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("position", new THREE.Float32BufferAttribute(edges.flatMap(({ a, b }) => [...a, ...b]), 3));
     return g;
+}
+
+const pointKey = (p) => p.map((v) => Math.round(v * 10000)).join(",");
+
+function collectEdges(edges, poly, normal, info) {
+    for (let k = 0; k < poly.length; k++) {
+        const a = poly[k], b = poly[(k + 1) % poly.length];
+        const ka = pointKey(a), kb = pointKey(b);
+        if (ka === kb) continue;
+        const key = ka < kb ? ka + "|" + kb : kb + "|" + ka;
+        const prev = edges.get(key);
+        if (!prev) edges.set(key, { a, b, normal, info });
+        // Убираем внутренние рёбра, которыми один лист разбит на плоские куски.
+        else if (prev.info.name === info.name && prev.info.thick === info.thick && dot(prev.normal, normal) > 0.999) prev.internal = true;
+    }
 }
 
 const MODULE_COL = {
@@ -98,7 +112,7 @@ export function buildArmorModel(def) {
     const root = new THREE.Group();
     const mkFrames = (base) => {
         const f = { hull: base, turret: new THREE.Group(), gun: new THREE.Group() };
-        f.turret.position.set(def.turret.x, def.dims.H, 0);
+        f.turret.position.set(def.turret.x, def.dims.H, def.turret.z || 0);
         f.gun.position.set(def.gunPivot[0], def.gunPivot[1], def.gunPivot[2]);
         base.add(f.turret);
         f.turret.add(f.gun);
@@ -114,26 +128,40 @@ export function buildArmorModel(def) {
     };
     const frames = mkFrames(root);
     const faces = [];
+    const facesByPart = new Map();
+    const edges = new Map();
     const edgeMat = new THREE.LineBasicMaterial({ color: 0x0b0e12, transparent: true, opacity: 0.55 });
+    const weakEdgeMat = new THREE.LineBasicMaterial({ color: WEAK_ZONE_COLOR, transparent: true, opacity: 0.95 });
     for (const part of def.parts) {
+        const partFaces = [];
+        facesByPart.set(part, partFaces);
         const planes = part.kind === "convex" ? part.planes : boxPlanes(part);
         for (let i = 0; i < planes.length; i++) {
-            if (planes[i].face === "inner") continue;
+            const plane = planes[i];
+            if (plane.face === "inner" || plane.edge) continue;
+            const info = plateInfo(fake, { id: part.id, part, face: plane.face });
+            if (!info.thick) continue;
             const poly = facePolygon(planes, i);
             if (!poly) continue;
-            const info = plateInfo(fake, { id: part.id, part, face: planes[i].face });
             const col = part.spaced ? new THREE.Color(0x5a6068) : armorColor(info.thick);
             const mat = new THREE.MeshStandardMaterial({
-                color: col, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide,
+                color: col, roughness: 0.75, metalness: 0.05,
                 transparent: true, opacity: part.spaced ? 0.55 : 1,
                 polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
             });
             const m = new THREE.Mesh(polyGeometry(poly), mat);
-            m.userData = { part, normal: planes[i].n, base: col.clone(), spaced: !!part.spaced };
+            m.userData = { part, normal: plane.n, spaced: !!part.spaced };
             frames[part.frame].add(m);
-            frames[part.frame].add(new THREE.LineSegments(edgeGeometry(poly), edgeMat));
             faces.push(m);
+            partFaces.push(m);
+            const key = part.frame + (info.weak ? "-weak" : "");
+            if (!edges.has(key)) edges.set(key, { frame: part.frame, weak: info.weak, segments: new Map() });
+            collectEdges(edges.get(key).segments, poly, plane.n, info);
         }
+    }
+    for (const { frame, weak, segments } of edges.values()) {
+        const visible = [...segments.values()].filter((e) => !e.internal);
+        if (visible.length) frames[frame].add(new THREE.LineSegments(edgeGeometry(visible), weak ? weakEdgeMat : edgeMat));
     }
     // модули и экипаж (видны в режиме «модули»)
     const inner = new THREE.Group();
@@ -166,10 +194,12 @@ export function buildArmorModel(def) {
                 f.material.depthWrite = !xr && !f.userData.spaced;
             }
             edgeMat.opacity = xr ? 0.25 : 0.55;
+            weakEdgeMat.opacity = xr ? 0.25 : 0.95;
         },
         /** Подсветка грани, в которую смотрит курсор */
         highlight(hit) {
-            const match = hit ? faces.filter((f) => f.userData.part === hit.part && dot(f.userData.normal, hit.normal) > 0.995) : [];
+            const partFaces = hit ? facesByPart.get(hit.part) || [] : [];
+            const match = partFaces.length <= 1 ? partFaces : partFaces.filter((f) => dot(f.userData.normal, hit.normal) > 0.995);
             if (lit) for (const f of lit) f.material.emissive.setHex(0);
             lit = match;
             for (const f of match) f.material.emissive.setHex(0x5a5a5a);
@@ -177,8 +207,10 @@ export function buildArmorModel(def) {
         dispose() {
             root.traverse((o) => {
                 if (o.geometry) o.geometry.dispose();
-                if (o.material) o.material.dispose();
+                if (o.material && o.material !== edgeMat && o.material !== weakEdgeMat) o.material.dispose();
             });
+            edgeMat.dispose();
+            weakEdgeMat.dispose();
         },
     };
 }

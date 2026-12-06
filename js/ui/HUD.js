@@ -11,7 +11,7 @@ import { pondOutline } from "../sim/Terrain.js";
 const STATE_CLS = ["ok", "dmg", "crit", "dead"];
 const KIND_TITLE = {
     pen: "ПРОБИТИЕ", "he-pen": "ФУГАС ВНУТРИ", he: "ФУГАСНЫЙ ПОДРЫВ", nopen: "НЕПРОБИТИЕ", rico: "РИКОШЕТ",
-    barrel: "ПОПАДАНИЕ В СТВОЛ", stopped: "ГУСЕНИЦА ПОГЛОТИЛА", splash: "ОСКОЛКИ", miss: "ПРОМАХ",
+    barrel: "ПОПАДАНИЕ В СТВОЛ", stopped: "ПОПАДАНИЕ В ГУСЕНИЦУ", splash: "ОСКОЛКИ", miss: "ПРОМАХ",
 };
 
 export class HUD {

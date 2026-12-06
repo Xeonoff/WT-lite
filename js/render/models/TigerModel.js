@@ -531,7 +531,7 @@ export function createTiger(options = {}) {
       running(g, dmesh(cylGeo(0.05, axLen, 'x', 10), s * (0.94 + axLen / 2) - x, 0, 0), 'Ось узла подвески', mats.darkSteel);
       const pivot = V(s * 0.99, 0.66, z + 0.3), hub = V(pivot.x, ROAD.y, z);
       const arm = running(hull, limb(pivot, hub, 0.05, mats.darkSteel), 'Балансир торсионной подвески', mats.darkSteel);
-      arm.userData.suspensionArm = { wheel: `wheel:${s}:${i}`, pivotY: pivot.y, pivotZ: pivot.z, length: pivot.distanceTo(hub) };
+      arm.userData.suspensionArm = { wheel: `wheel:${s}:${i}`, length: pivot.distanceTo(hub) };
     }
     const idl = running(hull, dmesh(geoIdler, x, IDLER.y, IDLER.z), `Ленивец Ø600 мм (${side})`, mats.paint);
     idl.userData.radius = IDLER.r; wheelsBySide[s].push(idl);

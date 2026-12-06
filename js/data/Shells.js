@@ -78,6 +78,10 @@ export const SHELLS = {
     br350p: { name: "БР-350П", type: "APCR", cal: 76, pen: [104, 44], vel: 965 },
     of350: { name: "ОФ-350", type: "HE", cal: 76, pen: [11, 11], vel: 680, filler: 621 },
 
+    // Игровой боекомплект короткоствольной KwK 37.
+    kgrrot37: { name: "K.Gr.rot.Pz.", type: "APHE", cal: 75, pen: [57, 35], vel: 385, filler: 90 },
+    sprgr34_37: { name: "Sprgr 34", type: "HE", cal: 75, pen: [10, 10], vel: 420, filler: 686 },
+
     // 75 мм KwK 40 L/43
     pzgr39_75: { name: "PzGr 39", type: "APHE", cal: 75, pen: [110, 82], vel: 740, filler: 29 },
     pzgr40_75: { name: "PzGr 40", type: "APCR", cal: 75, pen: [140, 70], vel: 920 },

@@ -688,7 +688,7 @@ export function createT34(options = {}) {
       g.userData.radius = ROAD.r; wheelsBySide[s].push(g);
       const pivot = V(s * 0.97, 0.66, z + 0.30), hub = V(s * 0.97, ROAD.y, z);
       const arm = running(hull, limb(pivot, hub, 0.05, mats.darkSteel), 'Балансир подвески Кристи', mats.darkSteel);
-      arm.userData.suspensionArm = { wheel: `wheel:${s}:${i}`, pivotY: pivot.y, pivotZ: pivot.z, length: pivot.distanceTo(hub) };
+      arm.userData.suspensionArm = { wheel: `wheel:${s}:${i}`, length: pivot.distanceTo(hub) };
       running(hull, dmesh(cylGeo(0.08, 0.10, 'x', 14), s * 0.94, 0.66, z + 0.30), 'Ось балансира', mats.paintDark);
     });
     const idler = running(hull, dmesh(geoIdler, x, IDLER.y, IDLER.z), `Направляющее колесо — ленивец (${sideName})`, mats.steel);

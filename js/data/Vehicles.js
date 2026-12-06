@@ -19,6 +19,7 @@
  *          openRear — двигатель спереди, боевое отделение в корме
  */
 import { H as BT7_HULL, TRACK as BT7_TRACK, GUN_MOUNT as K20 } from "./models/BT7Spec.js";
+import { GERMAN_MODELS } from "./models/GermanDimensions.js";
 import { H as SU76_HULL, TRACK as SU76_TRACK } from "./models/SU76Spec.js";
 import { H as T34_HULL, TRACK as T34_TRACK, GUN_MOUNT as F34 } from "./models/T34Spec.js";
 import { H as TIGER_HULL, TRACK as TIGER_TRACK, GUN_MOUNT as KWK36 } from "./models/TigerSpec.js";
@@ -358,33 +359,35 @@ export const VEHICLES = {
 
     // ───────────────────────── Германия ─────────────────────────
     pz2f: {
+        model: "pz2f",
         name: "Pz.Kpfw. II Ausf. F", nation: "germany", rank: 1, br: 1.3, role: "light",
         desc: "Лёгкий танк с 20-мм автоматической пушкой: очередь из магазина на 10 выстрелов разбирает лёгкую технику и открытые рубки. Против Т-34 в лоб бесполезен.",
-        dims: { L: 4.8, W: 2.28, H: 1.14, tw: 0.3, th: 0.7 },
+        dims: { L: 4.68, W: 2.28, H: GERMAN_MODELS.pz2f.turret.y, tw: GERMAN_MODELS.pz2f.gear.track.width, th: GERMAN_MODELS.pz2f.gear.track.top, cg: 0.88 },
         hullForm: { nose: [["front", 0.36], ["glacis", 0.1], ["nose", 0.3], ["lower", 0.24]], sponson: 0.4 },
         armor: {
             hull: { front: [30, 9], glacis: [15, 73], nose: [35, 11], lower: [35, 36], side: [20, 0], rear: [15, 10], roof: [10] },
             turret: { front: [30, 10], side: [15, 22], rear: [15, 15], roof: [10] },
         },
-        turret: { x: 0.25, hl: 0.8, hw: 0.72, h: 0.62, shape: "box" },
+        turret: { x: 0.30, z: -0.10, hl: 0.8, hw: 0.67, h: 0.67, shape: "box" },
         gun: { name: "KwK 30", cal: 20, len: 1.35, reload: 4.6, disp: 3.4, aim: 1.0, mag: 10, rof: 0.22, elev: [-10, 20] },
         shells: [["pzgr20", 120], ["sprgr20", 60], ["pzgr40_20", 30]],
         mob: { speed: 40, reverse: 10, pw: 14.7, hull: 46, turret: 40, mass: 9.5 },
         engine: { type: "petrol", cyl: 6, idle: 800, max: 2600, gears: 6 },
-        crew: ["driver", "gunner", "commander"],
-        titles: { gunner: "Наводчик-заряжающий" },
+        crew: ["driver", "radio", "gunner"],
+        titles: { gunner: "Командир-наводчик" },
         layout: "front", paint: "grey", details: { exhaust: 1 },
     },
     pz3j: {
+        model: "pz3j",
         name: "Pz.Kpfw. III Ausf. J", nation: "germany", rank: 1, br: 3.0, role: "medium",
         desc: "Рабочая лошадка вермахта: лоб 50 мм, удобная трёхместная башня и быстрая перезарядка 50-мм пушки. Подкалиберный PzGr 40 пробивает Т-34 вблизи.",
-        dims: { L: 5.52, W: 2.95, H: 1.33, tw: 0.4, th: 0.78 },
+        dims: { L: 5.47, W: 2.95, H: GERMAN_MODELS.pz3j.turret.y, tw: GERMAN_MODELS.pz3j.gear.track.width, th: GERMAN_MODELS.pz3j.gear.track.top, cg: 1.02 },
         hullForm: { nose: [["front", 0.36], ["glacis", 0.08], ["nose", 0.24], ["lower", 0.32]], sponson: 0.55 },
         armor: {
             hull: { front: [50, 9], glacis: [25, 80], nose: [50, 52], lower: [50, 21], side: [30, 0], rear: [50, 10], roof: [16] },
             turret: { front: [57, 15], side: [30, 25], rear: [30, 15], roof: [10] },
         },
-        turret: { x: 0.1, hl: 1.03, hw: 0.9, h: 0.76, shape: "box" },
+        turret: { x: 0.24, hl: 1.03, hw: 0.9, h: 0.73, shape: "box" },
         gun: { name: "KwK 38 L/42", cal: 50, len: 2.4, reload: 3.9, disp: 2.0, aim: 1.3, elev: [-10, 20] },
         shells: [["pzgr39_50", 50], ["sprgr38_50", 30], ["pzgr40_50", 12]],
         mob: { speed: 40, reverse: 20, pw: 13.2, hull: 38, turret: 34, mass: 21.5 },
@@ -425,6 +428,24 @@ export const VEHICLES = {
         engine: { type: "petrol", cyl: 12, idle: 800, max: 3000, gears: 6 },
         crew: ["driver", "gunner", "loader", "commander"],
         layout: "front", paint: "grey", details: { exhaust: 2, cupola: true },
+    },
+    vk3001h: {
+        model: "vk3001h",
+        name: "VK 30.01 (H)", nation: "germany", rank: 1, br: 3.3, role: "heavy",
+        desc: "Опытный тяжёлый танк с короткоствольной 75-мм пушкой. Броня и экипаж из пяти человек помогают держать позицию. Для толстых целей есть кумулятивные снаряды.",
+        dims: { L: 5.74, W: 3.18, H: GERMAN_MODELS.vk3001h.turret.y, tw: GERMAN_MODELS.vk3001h.gear.track.width,
+            th: GERMAN_MODELS.vk3001h.gear.track.top, cg: 1.14 },
+        armor: {
+            hull: { front: [50, 10], glacis: [25, 70], lower: [50, 23], side: [30, 0], rear: [30, 10], roof: [16] },
+            turret: { front: [80, 12], mantlet: [80], side: [30, 21], rear: [30, 15], roof: [16] },
+        },
+        turret: { x: -.035, hl: 1.12, hw: .95, h: .82, shape: "box" },
+        gun: { name: "KwK 37 L/24", cal: 75, len: GERMAN_MODELS.vk3001h.gun.muzzle, reload: 5.7, disp: 0, aim: 1.5, elev: [-8, 20] },
+        shells: [["kgrrot37", 40], ["sprgr34_37", 20], ["hlgr38", 12]],
+        mob: { speed: 35, reverse: 9, pw: 11.1, hull: 28, turret: 23, mass: 31 },
+        engine: { type: "petrol", cyl: 6, idle: 780, max: 2850, gears: 6 },
+        crew: ["driver", "radio", "gunner", "loader", "commander"],
+        layout: "front", paint: "grey",
     },
     panther_d: {
         name: "Panther Ausf. D", nation: "germany", rank: 2, br: 6.0, role: "medium",

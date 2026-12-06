@@ -3,16 +3,19 @@ import { SHELLS, registerTrophy } from "./Shells.js";
 import { Config } from "../core/Config.js";
 import { KV1_SPEC } from "./models/KV1Spec.js";
 import { SU76_SPEC } from "./models/SU76Spec.js";
+import { GERMAN_MODELS } from "./models/GermanDimensions.js";
+import { germanModelSpec } from "./models/GermanModelSpecs.js";
+import { VISUAL_WEAK_ZONES } from "./models/VisualWeakZones.js";
+import { DRIVER_HATCH as BT7_DRIVER_HATCH, hullPanels as bt7HullPanels } from "./models/BT7Spec.js";
 import { RATTE_SPEC, GUN_X, GUN2_PIVOT, MUZZLE2_Z } from "./models/RatteSpec.js";
-import { applyModel, patchPart } from "./models/ModelBuild.js";
+import { applyModel, patchPart, platePieces } from "./models/ModelBuild.js";
+import { dirFrameToHull, frameToHull, plateInfo, raycastVehicle } from "../sim/Armor.js";
 
 /** Машины с детальной моделью: броня, модули и экипаж берутся из неё */
 const MODELS = { kv1: KV1_SPEC, ratte: RATTE_SPEC, su76m: SU76_SPEC };
 import { DEG } from "../core/Utils.js";
 
 export const CLEARANCE = 0.3;
-/** Нижняя граница «блока днища» (катки, торсионы) — снаряд не пролетает под корпусом */
-export const BELLY = 0.04;
 
 /** Подвеска: тип и число опорных катков на борт */
 const SUSP = {
@@ -21,6 +24,7 @@ const SUSP = {
     bt7: ["christie", 4], t34_41: ["christie", 5], t34_85: ["christie", 5], su100: ["christie", 5], t44: ["christie", 5],
     kv1: ["kv", 6], is1: ["kv", 6], is2: ["kv", 6], isu152: ["kv", 6],
     su76m: ["small", 6], pz2f: ["small", 5], pz3j: ["small", 6], stug3f: ["small", 6], pz4f2: ["small", 8], nashorn: ["small", 8],
+    vk3001h: ["small", 7],
     tiger_h1: ["interleaved", 8], panther_d: ["interleaved", 8], panther_g: ["interleaved", 8], tiger2: ["interleaved", 9], jagdpanther: ["interleaved", 8],
 };
 
@@ -343,6 +347,7 @@ export function skirtSpan(def) {
  * курсового пулемёта (если есть стрелок-радист), на башне — командирская башенка.
  */
 function weakZones(def, prof) {
+    if (VISUAL_WEAK_ZONES[def.model]) return [];
     const out = [];
     const A = def.armor.hull, T = def.turret;
     const i = Math.max(0, prof.labels.indexOf("front"));
@@ -371,9 +376,76 @@ function weakZones(def, prof) {
     return out;
 }
 
+// Командирская башенка повторяет упрощённый барабан. Смотровые щели —
+// отдельные вставки на месте деталей внешней модели.
+const CUPOLAS = {
+    pz2f: { x: 0.0704, z: -0.18, lo: 0.529, hi: 0.679, r: 0.317, side: 15, roof: 10 },
+    pz3j: { x: 0, z: -0.581, lo: 0.641, hi: 0.927, r: 0.333, side: 30, roof: 10 },
+    vk3001h: { x: 0, z: -0.560, lo: 0.639, hi: 0.803, r: 0.313, side: 30, roof: 16 },
+    tiger_h1: { x: 0.47, z: -0.35, lo: 0.86, hi: 1.190, r: 0.41, side: 80, roof: 25 },
+};
+
+function alignBT7Hull(def) {
+    def.parts = def.parts.filter((p) => p.id !== "hull" || p.kind !== "convex");
+    for (const { name, zone, points } of bt7HullPanels()) {
+        const plate = { zone, name, mm: def.armor.hull[zone]?.[0] ?? 20 };
+        const gamePoints = points.map(([x, y, z]) => [z, y, -x]);
+        for (const planes of platePieces(gamePoints, plate.mm / 1000, [0, 0.95, 0], zone)) {
+            def.parts.push({ id: "hull", frame: "hull", kind: "convex", plate, planes });
+        }
+    }
+    const { w, h, d, y, z, pitch } = BT7_DRIVER_HATCH;
+    const sin = Math.sin(pitch), cos = Math.cos(pitch);
+    const corners = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]];
+    const points = corners.map(([across, along]) => [z + along * cos + h / 2 * sin, y - along * sin + h / 2 * cos, across]);
+    const plate = { zone: "driver-hatch", mm: def.armor.hull.front[0], name: "Люк мехвода" };
+    for (const planes of platePieces(points, plate.mm / 1000, [z, y, 0], plate.zone)) {
+        def.parts.push({ id: "hull", frame: "hull", kind: "convex", plate, planes });
+    }
+}
+
+function addVisualArmor(def) {
+    const weak = VISUAL_WEAK_ZONES[def.model];
+    if (!weak) return;
+    if (def.model === "bt7") alignBT7Hull(def);
+    const cupola = CUPOLAS[def.model];
+    if (cupola) {
+        const { x, z, lo, hi, r, side, roof } = cupola;
+        const outline = Array.from({ length: 16 }, (_, i) => {
+            const a = (i + 0.5) * Math.PI / 8;
+            return [z + r * Math.cos(a), -x + r * Math.sin(a)];
+        });
+        const plates = {
+            side: { zone: "cupola", name: "Корпус командирской башенки", mm: side },
+            roof: { zone: "cupola-hatch", name: "Крышка командирской башенки", mm: roof },
+        };
+        def.parts.push({
+            id: "turret", frame: "turret", kind: "convex", plates,
+            planes: prismPlanes(outline, () => "side", 0, 2, 1, lo, hi, ["side", "roof"]),
+        });
+    }
+    const vehicle = { def, x: 0, y: 0, z: 0, a: 0, turretRel: () => 0, gunRel: () => 0 };
+    const skip = new Set(["trackL", "trackR", "barrel"]);
+    const toGame = ([x, y, z]) => [z, y, -x];
+    const patches = weak.map(([frame, name, position, normal, widthAxis, w, h, ratio, round]) => {
+        const c = toGame(position), n = toGame(normal), u = toGame(widthAxis);
+        const p = frameToHull(vehicle, frame, c), d = dirFrameToHull(vehicle, frame, n);
+        const start = p.map((v, i) => v + d[i] * 0.5);
+        const hit = raycastVehicle(vehicle, start, d.map((x) => -x), 0.8, skip);
+        const plate = hit?.frame === frame && Math.abs(hit.t - 0.5) < 0.3 ? plateInfo(vehicle, hit) : null;
+        // Поднимаем вставку до игрового листа, если он выступает над видимой деталью.
+        if (plate && hit.t < 0.5) for (let i = 0; i < 3; i++) c[i] += n[i] * (0.5 - hit.t);
+        const armor = def.armor[frame === "hull" ? "hull" : "turret"];
+        const facing = n[1] > 0.85 ? "roof" : n[0] > 0.5 ? "front" : n[0] < -0.5 ? "rear" : "side";
+        const base = plate?.thick || armor[facing][0];
+        return patchPart({ frame, id: frame, c, n, u, w, h, round, name,
+            mm: Math.max(1, Math.floor(base * ratio)), lift: 0.006 });
+    });
+    def.parts.push(...patches);
+}
+
 function buildParts(def, prof) {
-    const { L, W, H, tw, th } = def.dims;
-    const iw = W - 2 * tw;
+    const { L, W } = def.dims;
     const T = def.turret;
     const parts = [];
     for (const band of hullBands(def)) {
@@ -386,12 +458,6 @@ function buildParts(def, prof) {
         }
         parts.push({ id: "hull", frame: "hull", kind: "convex", sideSlope: band.sideSlope, planes });
     }
-    // днище с ходовой между гусеницами
-    const fb = prof.front[prof.front.length - 1][0], rb = prof.rear[prof.rear.length - 1][0];
-    parts.push({
-        id: "hull", frame: "hull", kind: "box", min: [rb, BELLY, -iw / 2], max: [fb, CLEARANCE, iw / 2], sideSlope: 0,
-        faceMap: { front: "lower", rear: "rear", roof: "bottom" },
-    });
     parts.push(...weakZones(def, prof));
     const tPoly = turretSlopeRing(def, 0.5);
     parts.push({
@@ -435,10 +501,12 @@ function prepare(id, def) {
     // Орудие
     def.gunPivot = def.gun.pivot ?? [T.hl * 0.95, T.h * 0.5, 0];
     def.muzzleY = def.dims.H + def.gunPivot[1];
-    if (def.model && MODELS[def.model]) {
-        applyModel(def, MODELS[def.model], MODULE_NAMES);
+    const modelSpec = MODELS[def.model] || (GERMAN_MODELS[def.model] && germanModelSpec(def.model,def));
+    if (modelSpec) {
+        applyModel(def, modelSpec, MODULE_NAMES);
         def.turretPoly = convexHull(def.turretOutline);
     }
+    addVisualArmor(def);
     def.gun.mag = def.gun.mag || 1;
     def.gun.elev = def.gun.elev || [-6, 20];
     // скорость вертикальной наводки, °/с: лёгкие быстрее, тяжёлые и ПТ — медленнее

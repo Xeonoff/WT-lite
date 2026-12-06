@@ -46,6 +46,11 @@ function load() {
             let migrated = false;
             for (const item of d.archive) {
                 if (item.tier === null) continue;
+                // В новой модели Pz. II командир совмещает роль наводчика, третий член экипажа — радист.
+                if (item.vehicle === "pz2f" && item.kind === "dossier" && item.slot === "commander") {
+                    Object.assign(item,{vehicle:null,slot:null});
+                    migrated = true;
+                }
                 const pool = CARD_POOLS[item.target]?.[item.tier];
                 if (pool && !cardFor(item)) {
                     item.card = pool[(item.id - 1) % pool.length].id;

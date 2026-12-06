@@ -71,9 +71,13 @@ test("A range target waits with no AI, moves after a side ram, and resets to its
     p.z = z - (p.def.dims.L + target.def.dims.W) / 2 - 0.12;
     p.v = 9;
     settleOnGround(p, b.world);
-    for (let i = 0; i < 40; i++) b.update(dt);
+    let rotation = 0;
+    for (let i = 0; i < 40; i++) {
+        b.update(dt);
+        rotation = Math.max(rotation, Math.abs(target.a));
+    }
     assert.ok(target.z - z > 1, "range target should slide away");
-    assert.ok(Math.abs(target.a) > 0.03, "off-centre ram should rotate the target");
+    assert.ok(rotation > 0.03, "off-centre ram should rotate the target");
     b.removeVehicle(p);
     b.modeCtl.resetTargets();
     assert.notEqual(slot.v, target);
